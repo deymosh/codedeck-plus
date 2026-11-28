@@ -2,6 +2,7 @@ package com.codedeck.plus.ui
 
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.foundation.background
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -119,7 +120,7 @@ private val pages: Map<String, @Composable () -> Unit> = linkedMapOf(
                 )
                 QuickPromptStrip(quickPrompts) {}
                 Composer(
-                    draft = "", onDraftChange = {}, placeholder = "Message…", canAttach = true, uploading = false,
+                    draft = TextFieldState(""), placeholder = "Message…", canAttach = true, uploading = false,
                     canSend = false, onStop = {}, onAttachPhoto = {}, onAttachFile = {}, onDictate = {}, onSend = {},
                     options = { SessionOptionsChip(DesignFixtures.claudeOptions) {} },
                     mode = { SessionModeChip(DesignFixtures.claudeOptions, claudeLook.modeColor) {} },
@@ -152,7 +153,7 @@ private val pages: Map<String, @Composable () -> Unit> = linkedMapOf(
     "session_composer_opencode" to {
         Column(Modifier.background(Tokens.Bg)) {
             Composer(
-                draft = "Run the migration again and tell me what changed in the schema", onDraftChange = {}, placeholder = "Message…",
+                draft = TextFieldState("Run the migration again and tell me what changed in the schema"), placeholder = "Message…",
                 canAttach = false, uploading = false, canSend = true, onStop = null, onAttachPhoto = {}, onAttachFile = {}, onDictate = {}, onSend = {},
                 options = { SessionOptionsChip(DesignFixtures.opencodeOptions) {} },
                 mode = { SessionModeChip(DesignFixtures.opencodeOptions, opencodeLook.modeColor) {} },
@@ -219,7 +220,7 @@ private val pages: Map<String, @Composable () -> Unit> = linkedMapOf(
             )
             SlashCommandMenu(DesignFixtures.commands, "co") {}
             Composer(
-                draft = "/co", onDraftChange = {}, placeholder = "Message…", canAttach = true, uploading = false,
+                draft = TextFieldState("/co"), placeholder = "Message…", canAttach = true, uploading = false,
                 canSend = true, onStop = null, onAttachPhoto = {}, onAttachFile = {}, onDictate = {}, onSend = {},
                 options = { SessionOptionsChip(DesignFixtures.claudeOptions) {} },
                 mode = { SessionModeChip(DesignFixtures.claudeOptions, claudeLook.modeColor) {} },
@@ -528,7 +529,7 @@ private fun NewSession(look: AgentLook, options: SessionOptions, version: String
             activity = null, canStopTasks = false, dispatch = {}, modifier = Modifier.weight(1f),
         )
         Composer(
-            draft = "", onDraftChange = {}, placeholder = "Message…", canAttach = true, uploading = false,
+            draft = TextFieldState(""), placeholder = "Message…", canAttach = true, uploading = false,
             canSend = false, onStop = null, onAttachPhoto = {}, onAttachFile = {}, onDictate = {}, onSend = {},
             options = { SessionOptionsChip(options) {} },
             mode = { SessionModeChip(options, look.modeColor) {} },

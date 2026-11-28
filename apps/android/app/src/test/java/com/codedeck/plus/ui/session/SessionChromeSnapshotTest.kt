@@ -1,6 +1,7 @@
 package com.codedeck.plus.ui.session
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -62,7 +63,7 @@ class SessionChromeSnapshotTest {
                             onRetry = {},
                         )
                         Composer(
-                            draft = "", onDraftChange = {}, placeholder = "Message…", canAttach = true, uploading = false,
+                            draft = TextFieldState(""), placeholder = "Message…", canAttach = true, uploading = false,
                             canSend = false, onStop = {}, onAttachPhoto = {}, onAttachFile = {}, onDictate = {}, onSend = {},
                             options = { SessionOptionsChip(options) {} },
                             mode = { SessionModeChip(options, color = null) {} },
