@@ -53,6 +53,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableLongStateOf
 import kotlinx.coroutines.delay
+import androidx.compose.ui.layout.AlignmentLine
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.Layout
 import com.codedeck.plus.ui.transcript.workingCounterText
 import com.codedeck.plus.ui.transcript.resultSummary
 
@@ -89,13 +92,30 @@ internal fun verbAndSubject(verb: String, subject: String?, suffix: String = "",
     append(suffix)
 }
 
+/**
+ * How long a step took, as a line says it: "2.4s", "1m 5s", "1h 2m". Null
+ * under a second — a quick step's time says nothing, and steps an agent
+ * replays from its history all carry one moment, which reads as no time.
+ */
+internal fun durationLabel(ms: Long?): String? {
+    if (ms == null || ms < 1_000) return null
+    val secs = ms / 1_000
+    return when {
+        // Tenths cut, not rounded: 59.96 s must not read as "60.0s".
+        secs < 60 -> "$secs.${(ms % 1_000) / 100}s"
+        secs < 3_600 -> if (secs % 60 == 0L) "${secs / 60}m" else "${secs / 60}m ${secs % 60}s"
+        else -> if (secs / 60 % 60 == 0L) "${secs / 3_600}h" else "${secs / 3_600}h ${secs / 60 % 60}m"
+    }
+}
+
 /** A call's title is prose, not code, for a sub-agent's task or a plan. */
 internal val ToolStep.Call.proseTitle: Boolean get() = toolKind == "agent" || toolKind == "think"
 
 /**
  * A run of tool activity as one quiet line of the conversation: what it
  * did ("Ran 3 commands, read a file", or "Ran" and the command), how many
- * calls failed, the lines it changed, and a chevron — the details open in
+ * calls failed, the lines it changed, how long it took ([durationLabel]),
+ * and a chevron — the details open in
  * a sheet. While [live] and a call is still waiting on its result, the
  * running glyph leads the line; otherwise the agent's own glyph for what the
  * group did, when its style has one ([AgentLook.glyphFor]). A lone call
@@ -135,7 +155,8 @@ fun ToolGroupRow(group: DisplayEntry.ToolGroup, live: Boolean, onOpen: () -> Uni
 }
 
 /** [ToolGroupRow]'s own line: the glyph (or the running spinner), what the
- *  group did, what failed, the lines it changed, and the chevron. */
+ *  group did, what failed, the lines it changed, its time, and the
+ *  chevron. */
 @Composable
 private fun GroupLine(group: DisplayEntry.ToolGroup, live: Boolean, glyph: String?, modifier: Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -152,12 +173,18 @@ private fun GroupLine(group: DisplayEntry.ToolGroup, live: Boolean, glyph: Strin
                 modifier = Modifier.width(18.dp),
             )
         }
-        Text(
-            verbAndSubject(group.summary, group.subject),
-            color = Tokens.TextMuted,
-            fontSize = Tokens.TextMd,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        val duration = durationLabel(group.durationMs)
+        TextThenAside(
+            text = {
+                Text(
+                    verbAndSubject(group.summary, group.subject),
+                    color = Tokens.TextMuted,
+                    fontSize = Tokens.TextMd,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            aside = duration?.let { { Text(it, color = Tokens.TextDim, fontSize = Tokens.TextSm, maxLines = 1) } },
             modifier = Modifier.weight(1f, fill = false),
         )
         if (group.failed > 0) {
@@ -175,6 +202,40 @@ private fun GroupLine(group: DisplayEntry.ToolGroup, live: Boolean, glyph: Strin
             tint = Tokens.TextDim,
             modifier = Modifier.size(18.dp),
         )
+    }
+}
+
+/**
+ * [text] with [aside] after it on its baseline, while both fit: on a line
+ * too narrow for both, the aside goes and the text keeps the room — what a
+ * group did matters more than how long it took.
+ */
+@Composable
+private fun TextThenAside(text: @Composable () -> Unit, aside: (@Composable () -> Unit)?, modifier: Modifier = Modifier) {
+    Layout(contents = listOf(text, aside ?: {}), modifier = modifier) { (texts, asides), constraints ->
+        val loose = constraints.copy(minWidth = 0)
+        val gap = 6.dp.roundToPx()
+        val textMeasurable = texts.single()
+        val asidePlaced = asides.firstOrNull()?.measure(loose)?.takeIf {
+            textMeasurable.maxIntrinsicWidth(constraints.maxHeight) + gap + it.width <= constraints.maxWidth
+        }
+        val room = if (asidePlaced == null) constraints.maxWidth else constraints.maxWidth - gap - asidePlaced.width
+        val textPlaced = textMeasurable.measure(loose.copy(maxWidth = room))
+        val height = maxOf(textPlaced.height, asidePlaced?.height ?: 0)
+        val width = textPlaced.width + (asidePlaced?.let { gap + it.width } ?: 0)
+        layout(width, height) {
+            val baseline = textPlaced[FirstBaseline]
+            val textY = (height - textPlaced.height) / 2
+            textPlaced.placeRelative(0, textY)
+            asidePlaced?.let {
+                val y = if (baseline != AlignmentLine.Unspecified && it[FirstBaseline] != AlignmentLine.Unspecified) {
+                    textY + baseline - it[FirstBaseline]
+                } else {
+                    (height - it.height) / 2
+                }
+                it.placeRelative(textPlaced.width + gap, y)
+            }
+        }
     }
 }
 

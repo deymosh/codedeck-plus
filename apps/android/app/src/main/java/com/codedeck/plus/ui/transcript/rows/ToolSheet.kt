@@ -214,13 +214,15 @@ private fun stepTitle(step: ToolStep): String = when (step) {
     is ToolStep.Result -> "Result"
 }
 
+/** Where a step stands, and for a call that finished how long it took:
+ *  "Completed · 2.4s". */
 private fun stepStatus(step: ToolStep, live: Boolean): String? = when (step) {
     is ToolStep.Call -> when {
         step.background != null && step.result?.isError != true -> backgroundStatus(step.background)
         step.result == null -> if (live) "Running" else "No result"
         step.failed -> "Failed"
         else -> "Completed"
-    }
+    } + durationLabel(step.durationMs)?.let { " · $it" }.orEmpty()
     else -> null
 }
 
@@ -240,7 +242,8 @@ internal fun toolUses(steps: List<ToolStep>): String? {
 }
 
 /** One step on the timeline: its icon on the line joining the steps, what
- *  it did, and — for a call that failed — the first line of why. A step
+ *  it did, how long a call took, and — for a call that failed — the first
+ *  line of why. A step
  *  taken by a sub-agent names it when [showAgent]; on that agent's own page
  *  it goes without saying. */
 @Composable
@@ -294,6 +297,7 @@ private fun TimelineRow(step: ToolStep, live: Boolean, first: Boolean, last: Boo
                 call?.takeIf { it.isSubAgent && showAgent }?.let { "by ${it.subagent ?: "a sub-agent"}" },
                 call?.children?.let(::toolUses),
                 call?.background?.takeIf { it == "running" }?.let(::backgroundStatus),
+                durationLabel(call?.durationMs),
             )
             if (aside.isNotEmpty()) {
                 Text(aside.joinToString(", "), color = Tokens.TextDim, fontSize = Tokens.TextXs)

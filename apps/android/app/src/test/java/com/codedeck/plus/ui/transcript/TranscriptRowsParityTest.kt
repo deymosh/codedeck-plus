@@ -98,10 +98,10 @@ class TranscriptRowsParityTest {
         val work = editGroup()
         // A lone running command, as the transcript shows it mid-turn.
         val lone = work.copy(
-            steps = listOf((work.steps[1] as ToolStep.Call).copy(result = null)),
+            steps = listOf((work.steps[1] as ToolStep.Call).copy(result = null, durationMs = null)),
             summary = "Ran",
             subject = "cargo test -p core \\…",
-            added = 0, removed = 0, failed = 0,
+            added = 0, removed = 0, failed = 0, durationMs = null,
         )
         paparazzi.snapshot {
             Dark {

@@ -111,6 +111,9 @@ sealed class ToolStep {
          *  (`running` / `completed` / `failed` / `stopped`), when it started
          *  one. */
         val background: String? = null,
+        /** How long it took, from the call to its result, less any time
+         *  the agent waited on the user; null until the result lands. */
+        val durationMs: Long? = null,
     ) : ToolStep() {
         val added: Int get() = diffs.sumOf { it.added }
         val removed: Int get() = diffs.sumOf { it.removed }
@@ -185,7 +188,8 @@ sealed class DisplayEntry {
     /** A run of tool activity. `summary` says what it did ("Ran 3
      *  commands, read a file"); a lone call is its verb, with `subject`
      *  what it acted on. `added` / `removed` total its changes, `failed`
-     *  counts calls whose result is an error. */
+     *  counts calls whose result is an error. `durationMs` is how long the
+     *  run took, less any wait on the user; null while a call in it runs. */
     @Serializable
     @SerialName("toolGroup")
     data class ToolGroup(
@@ -196,6 +200,7 @@ sealed class DisplayEntry {
         val added: Int = 0,
         val removed: Int = 0,
         val failed: Int = 0,
+        val durationMs: Long? = null,
     ) : DisplayEntry() {
         /** The call still waiting for its result, latest first. */
         val runningCall: ToolStep.Call?
