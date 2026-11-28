@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -47,6 +48,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -264,12 +266,17 @@ fun SessionScreen(
     val pendingPermission: PendingPermissionSummary? = transcript?.pendingPermission
 
     val sessionKey = "$machine $sessionId"
-    // Remembered: a fresh set on every recomposition (each keystroke in the
-    // composer) would make the transcript recompose along with it.
+    // Remembered: a fresh set on every recomposition of the screen would
+    // make the transcript recompose along with it.
     val respondedCards = remember(uiView, sessionKey) { uiView?.respondedCards?.get(sessionKey)?.toSet().orEmpty() }
     val planChoices = uiView?.planApprovalChoices.orEmpty()
 
-    var draft by remember(machine, sessionId) { mutableStateOf("") }
+    // The composer's text, owned here so the screen can replace it (setDraft).
+    // Callbacks read it when they run; what the screen shows from it (Send
+    // enabled, the command menu) is derived, so a keystroke recomposes the
+    // composer, not the whole screen.
+    val draft = remember(machine, sessionId) { TextFieldState() }
+    val draftBlank by remember(draft) { derivedStateOf { draft.text.isBlank() } }
     val inputFocus = remember { FocusRequester() }
 
     // Attachment: staged pick -> processed (read, and a huge image
@@ -365,7 +372,7 @@ fun SessionScreen(
         } else {
             ""
         }
-        if (text.isNotEmpty()) draft = appendToDraft(draft, text) else inputFocus.requestFocus()
+        if (text.isNotEmpty()) draft.setDraft(appendToDraft(draft.text.toString(), text)) else inputFocus.requestFocus()
     }
     fun dictate() {
         micLauncher.launch(
@@ -482,7 +489,7 @@ fun SessionScreen(
             uploading = false
             if (settled != null && settled.reason == null) {
                 pendingFile = null
-                if (draft == text) draft = ""
+                if (draft.text.toString() == text) draft.setDraft("")
             } else {
                 uploadError = fileNotDeliveredCopy(settled?.reason, settled?.detail)
             }
@@ -501,13 +508,13 @@ fun SessionScreen(
     }
 
     fun send() {
-        val text = draft.trim()
+        val text = draft.text.toString().trim()
         if (pendingFile != null) {
             sendWithFile(text)
             return
         }
         if (text.isEmpty()) return
-        draft = ""
+        draft.setDraft("")
         if (activeQuestion != null) {
             dispatch(
                 UniffiIntent.AnswerQuestion(
@@ -561,7 +568,7 @@ fun SessionScreen(
     val displayedMode = modeRequest.pending ?: confirmedMode
 
     fun insertPrompt(text: String) {
-        draft = appendToDraft(draft, text)
+        draft.setDraft(appendToDraft(draft.text.toString(), text))
         inputFocus.requestFocus()
     }
 
@@ -595,7 +602,8 @@ fun SessionScreen(
     // again — the list changes as plugins and skills come and go, and a
     // phone that never types `/` never asks.
     val supportsCommands = agent?.supportsCommands == true
-    val commandQuery = if (supportsCommands && activeQuestion == null) slashQuery(draft) else null
+    val draftCommand by remember(draft) { derivedStateOf { slashQuery(draft.text.toString()) } }
+    val commandQuery = if (supportsCommands && activeQuestion == null) draftCommand else null
     val commandMenuOpen = commandQuery != null
     LaunchedEffect(machine, sessionId, commandMenuOpen) {
         if (commandMenuOpen) core.dispatch(UniffiIntent.RequestCommands(machine = machine, sessionId = sessionId))
@@ -768,7 +776,7 @@ fun SessionScreen(
             // a pick leaves `/name ` in the draft for its arguments.
             if (commandQuery != null) {
                 SlashCommandMenu(session?.commands, commandQuery) { command ->
-                    draft = "/${command.name} "
+                    draft.setDraft("/${command.name} ")
                     inputFocus.requestFocus()
                 }
             } else {
@@ -859,11 +867,10 @@ fun SessionScreen(
             }
             Composer(
                 draft = draft,
-                onDraftChange = { draft = it },
                 placeholder = if (activeQuestion != null) "Type your answer…" else "Message…",
                 canAttach = canAttachFiles,
                 uploading = uploading,
-                canSend = (draft.isNotBlank() || pendingFile != null) && !uploading,
+                canSend = (!draftBlank || pendingFile != null) && !uploading,
                 onStop = if (session?.state == "running") {
                     { dispatch(UniffiIntent.Interrupt(machine = machine, sessionId = sessionId)) }
                 } else {

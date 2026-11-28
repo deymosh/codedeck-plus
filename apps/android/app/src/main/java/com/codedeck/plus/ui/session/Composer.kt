@@ -21,6 +21,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.Add
@@ -48,11 +51,9 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -72,8 +73,10 @@ import uniffi.client_ffi.UniffiQuickPrompt
  */
 @Composable
 internal fun Composer(
-    draft: String,
-    onDraftChange: (String) -> Unit,
+    /** The message being written. The screen owns it: a draft it replaces
+     *  ([setDraft]) is one edit, and the field keeps its own cursor while the
+     *  user types. */
+    draft: TextFieldState,
     placeholder: String,
     canAttach: Boolean,
     uploading: Boolean,
@@ -90,11 +93,6 @@ internal fun Composer(
     mode: (@Composable () -> Unit)? = null,
 ) {
     val shape = RoundedCornerShape(26.dp)
-    // The field keeps its own cursor; a draft replaced from outside (a quick
-    // prompt, a picked command, a sent message) puts it at the end, so what
-    // is typed next follows the new text.
-    var field by remember { mutableStateOf(TextFieldValue(draft, TextRange(draft.length))) }
-    val shown = if (field.text == draft) field else TextFieldValue(draft, TextRange(draft.length))
     Column(
         Modifier
             .fillMaxWidth()
@@ -108,25 +106,15 @@ internal fun Composer(
             Modifier.fillMaxWidth().heightIn(min = 40.dp).onGloballyPositioned { onInputBounds(it.boundsInWindow()) }.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
-            if (draft.isEmpty()) {
+            if (draft.text.isEmpty()) {
                 Text(placeholder, color = Tokens.TextDim, fontSize = Tokens.TextLg, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            // The value-based field Compose 1.13 deprecates for TextFieldState.
-            // The draft is the core's, replaced from outside (a quick prompt, a
-            // picked command, a sent message); moving it to a state the field
-            // owns changes how typing and those replacements meet, so that
-            // move is a change of its own, checked on a device.
-            @Suppress("DEPRECATION")
             BasicTextField(
-                value = shown,
-                onValueChange = {
-                    field = it
-                    if (it.text != draft) onDraftChange(it.text)
-                },
+                state = draft,
                 textStyle = TextStyle(color = Tokens.Text, fontSize = Tokens.TextLg, lineHeight = 22.sp),
                 cursorBrush = SolidColor(Tokens.Text),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                maxLines = 6,
+                lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
                 modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
             )
         }
@@ -176,6 +164,14 @@ internal fun Composer(
             }
         }
     }
+}
+
+/** Replaces the draft from outside the field (a quick prompt, a picked
+ *  command, dictation, a sent message): the cursor goes to the end, so what
+ *  is typed next follows the new text. The same text is no edit at all, and
+ *  leaves the cursor where the user put it. */
+internal fun TextFieldState.setDraft(text: String) {
+    if (this.text.toString() != text) setTextAndPlaceCursorAtEnd(text)
 }
 
 /** The `+` button and what it adds: a photo or a file, both dimmed while

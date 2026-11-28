@@ -22,6 +22,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -34,12 +36,14 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextFieldLabelScope
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -51,8 +55,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -538,12 +541,12 @@ fun QuietButton(text: String, onClick: () -> Unit, danger: Boolean = false, enab
     }
 }
 
-/** The text field every form uses; a `secret` one shows its text masked. */
-// Compose 1.13 deprecates masking a value-based field (VisualTransformation)
-// in favour of the state-based fields (TextFieldState, OutlinedSecureTextField).
-// Moving every form onto those changes how typing and masking behave, so it
-// is a change of its own, checked on a device; until then the mask is kept.
-@Suppress("DEPRECATION")
+/**
+ * The text field every form uses. A `secret` one masks every character,
+ * the last typed one too, always takes one line, offers no copy or cut, and
+ * asks for the keyboard's password layout (no suggestions learn the
+ * secret) unless [keyboardOptions] names another.
+ */
 @Composable
 fun Field(
     value: String,
@@ -558,34 +561,58 @@ fun Field(
     secret: Boolean = false,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
 ) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        placeholder = placeholder?.let { { Text(it, color = Tokens.TextDim) } },
-        label = label?.let { { Text(it) } },
-        supportingText = supporting?.let { { Text(it) } },
-        isError = isError,
-        singleLine = singleLine,
-        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
-        keyboardOptions = keyboardOptions,
-        textStyle = androidx.compose.ui.text.TextStyle(
-            color = Tokens.Text,
-            fontSize = Tokens.TextMd,
-            fontFamily = if (mono) Tokens.FontMono else FontFamily.Default,
-        ),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = Tokens.Text,
-            unfocusedBorderColor = Tokens.BorderStrong,
-            focusedContainerColor = Tokens.SurfaceInput,
-            unfocusedContainerColor = Tokens.SurfaceInput,
-            focusedLabelColor = Tokens.Text,
-            unfocusedLabelColor = Tokens.TextMuted,
-            cursorColor = Tokens.Text,
-        ),
-        shape = RoundedCornerShape(Tokens.RadiusLg),
-        modifier = modifier.fillMaxWidth(),
+    val state = rememberSyncedTextFieldState(value, onValueChange)
+    val placeholderText: (@Composable () -> Unit)? = if (placeholder != null) { { Text(placeholder, color = Tokens.TextDim) } } else null
+    val labelText: (@Composable TextFieldLabelScope.() -> Unit)? = if (label != null) { { Text(label) } } else null
+    val supportingText: (@Composable () -> Unit)? = if (supporting != null) { { Text(supporting) } } else null
+    val textStyle = androidx.compose.ui.text.TextStyle(
+        color = Tokens.Text,
+        fontSize = Tokens.TextMd,
+        fontFamily = if (mono) Tokens.FontMono else FontFamily.Default,
     )
+    val colors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = Tokens.Text,
+        unfocusedBorderColor = Tokens.BorderStrong,
+        focusedContainerColor = Tokens.SurfaceInput,
+        unfocusedContainerColor = Tokens.SurfaceInput,
+        focusedLabelColor = Tokens.Text,
+        unfocusedLabelColor = Tokens.TextMuted,
+        cursorColor = Tokens.Text,
+    )
+    val shape = RoundedCornerShape(Tokens.RadiusLg)
+    if (secret) {
+        OutlinedSecureTextField(
+            state = state,
+            placeholder = placeholderText,
+            label = labelText,
+            supportingText = supportingText,
+            isError = isError,
+            textObfuscationMode = TextObfuscationMode.Hidden,
+            keyboardOptions = SecretKeyboard.merge(keyboardOptions),
+            textStyle = textStyle,
+            colors = colors,
+            shape = shape,
+            modifier = modifier.fillMaxWidth(),
+        )
+    } else {
+        OutlinedTextField(
+            state = state,
+            placeholder = placeholderText,
+            label = labelText,
+            supportingText = supportingText,
+            isError = isError,
+            lineLimits = if (singleLine) TextFieldLineLimits.SingleLine else TextFieldLineLimits.Default,
+            keyboardOptions = keyboardOptions,
+            textStyle = textStyle,
+            colors = colors,
+            shape = shape,
+            modifier = modifier.fillMaxWidth(),
+        )
+    }
 }
+
+/** What a secret field asks of the keyboard unless its caller says otherwise. */
+internal val SecretKeyboard = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false)
 
 /** A line of muted text between a page's groups: what the page is waiting for, or why it is empty. */
 @Composable

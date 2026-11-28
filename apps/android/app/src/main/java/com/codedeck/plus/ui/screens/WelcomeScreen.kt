@@ -20,7 +20,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -31,7 +31,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -45,13 +45,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.codedeck.plus.platform.SignerAppInfo
 import com.codedeck.plus.ui.components.AppLogo
+import com.codedeck.plus.ui.components.SecretKeyboard
+import com.codedeck.plus.ui.components.rememberSyncedTextFieldState
 import com.codedeck.plus.ui.theme.Tokens
 
 /** What the welcome screen is waiting on, if anything. */
@@ -405,18 +405,14 @@ private fun ImportCard(
     }
 }
 
-// The masked value-based field Compose 1.13 deprecates, kept until the forms
-// move to the state-based fields together (see `Field` in Kit.kt).
-@Suppress("DEPRECATION")
+/** The nsec, masked whole like any secret field (`Field` in Kit.kt). */
 @Composable
 private fun KeyField(text: String, onTextChange: (String) -> Unit, modifier: Modifier) {
-    OutlinedTextField(
-        value = text,
-        onValueChange = onTextChange,
+    OutlinedSecureTextField(
+        state = rememberSyncedTextFieldState(text, onTextChange),
         placeholder = { Text("nsec1…", color = Tokens.TextDim) },
-        singleLine = true,
-        visualTransformation = PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+        textObfuscationMode = TextObfuscationMode.Hidden,
+        keyboardOptions = SecretKeyboard,
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = Tokens.Text,
             unfocusedBorderColor = Tokens.BorderStrong,

@@ -2,6 +2,7 @@ package com.codedeck.plus.ui
 
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.foundation.background
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -24,6 +25,7 @@ import com.codedeck.plus.ui.screens.TERMINAL_CAPABILITY
 import com.codedeck.plus.ui.screens.TerminalContent
 import com.codedeck.plus.ui.screens.ExtraKeysRow
 import com.codedeck.plus.ui.screens.TerminalLockedContent
+import com.codedeck.plus.ui.components.Field
 import com.codedeck.plus.ui.components.Page
 import androidx.compose.material3.Text
 import com.codedeck.plus.ui.screens.WebSignInContent
@@ -118,7 +120,7 @@ private val pages: Map<String, @Composable () -> Unit> = linkedMapOf(
                 )
                 QuickPromptStrip(quickPrompts) {}
                 Composer(
-                    draft = "", onDraftChange = {}, placeholder = "Message…", canAttach = true, uploading = false,
+                    draft = TextFieldState(""), placeholder = "Message…", canAttach = true, uploading = false,
                     canSend = false, onStop = {}, onAttachPhoto = {}, onAttachFile = {}, onDictate = {}, onSend = {},
                     options = { SessionOptionsChip(DesignFixtures.claudeOptions) {} },
                     mode = { SessionModeChip(DesignFixtures.claudeOptions, claudeLook.modeColor) {} },
@@ -151,7 +153,7 @@ private val pages: Map<String, @Composable () -> Unit> = linkedMapOf(
     "session_composer_opencode" to {
         Column(Modifier.background(Tokens.Bg)) {
             Composer(
-                draft = "Run the migration again and tell me what changed in the schema", onDraftChange = {}, placeholder = "Message…",
+                draft = TextFieldState("Run the migration again and tell me what changed in the schema"), placeholder = "Message…",
                 canAttach = false, uploading = false, canSend = true, onStop = null, onAttachPhoto = {}, onAttachFile = {}, onDictate = {}, onSend = {},
                 options = { SessionOptionsChip(DesignFixtures.opencodeOptions) {} },
                 mode = { SessionModeChip(DesignFixtures.opencodeOptions, opencodeLook.modeColor) {} },
@@ -218,7 +220,7 @@ private val pages: Map<String, @Composable () -> Unit> = linkedMapOf(
             )
             SlashCommandMenu(DesignFixtures.commands, "co") {}
             Composer(
-                draft = "/co", onDraftChange = {}, placeholder = "Message…", canAttach = true, uploading = false,
+                draft = TextFieldState("/co"), placeholder = "Message…", canAttach = true, uploading = false,
                 canSend = true, onStop = null, onAttachPhoto = {}, onAttachFile = {}, onDictate = {}, onSend = {},
                 options = { SessionOptionsChip(DesignFixtures.claudeOptions) {} },
                 mode = { SessionModeChip(DesignFixtures.claudeOptions, claudeLook.modeColor) {} },
@@ -419,6 +421,17 @@ private val pages: Map<String, @Composable () -> Unit> = linkedMapOf(
             torOn = false, dispatch = {}, onDone = {}, now = NOW,
         )
     },
+    // Every look of the kit's field: label, placeholder, help, error, several
+    // lines, and a filled secret, masked whole.
+    "fields" to {
+        Page("Fields", onBack = {}) {
+            Field("My gateway", {}, label = "Name")
+            Field("", {}, label = "Base URL", placeholder = "https://api.example.com", mono = true)
+            Field("ws://relay.example.com", {}, supporting = "Use wss://, or ws:// to a .onion address", isError = true, mono = true)
+            Field("-y\n@modelcontextprotocol/server-filesystem", {}, label = "Arguments, one per line", mono = true, singleLine = false)
+            Field("sk-live-0123456789", {}, label = "API token", secret = true)
+        }
+    },
     "logs" to {
         LogsContent(
             lines = listOf(
@@ -516,7 +529,7 @@ private fun NewSession(look: AgentLook, options: SessionOptions, version: String
             activity = null, canStopTasks = false, dispatch = {}, modifier = Modifier.weight(1f),
         )
         Composer(
-            draft = "", onDraftChange = {}, placeholder = "Message…", canAttach = true, uploading = false,
+            draft = TextFieldState(""), placeholder = "Message…", canAttach = true, uploading = false,
             canSend = false, onStop = null, onAttachPhoto = {}, onAttachFile = {}, onDictate = {}, onSend = {},
             options = { SessionOptionsChip(options) {} },
             mode = { SessionModeChip(options, look.modeColor) {} },
@@ -612,6 +625,7 @@ class DesignSnapshotTest {
     @Test fun restore() = paparazzi.page("restore")
     @Test fun restore_on() = paparazzi.page("restore_on")
     @Test fun logs() = paparazzi.page("logs")
+    @Test fun fields() = paparazzi.page("fields")
 }
 
 /** The long pages whole, on a very tall screen, to see everything below the fold. */
