@@ -24,6 +24,7 @@ import com.codedeck.plus.ui.screens.TERMINAL_CAPABILITY
 import com.codedeck.plus.ui.screens.TerminalContent
 import com.codedeck.plus.ui.screens.ExtraKeysRow
 import com.codedeck.plus.ui.screens.TerminalLockedContent
+import com.codedeck.plus.ui.components.Field
 import com.codedeck.plus.ui.components.Page
 import androidx.compose.material3.Text
 import com.codedeck.plus.ui.screens.WebSignInContent
@@ -419,6 +420,17 @@ private val pages: Map<String, @Composable () -> Unit> = linkedMapOf(
             torOn = false, dispatch = {}, onDone = {}, now = NOW,
         )
     },
+    // Every look of the kit's field: label, placeholder, help, error, several
+    // lines, and a filled secret, masked whole.
+    "fields" to {
+        Page("Fields", onBack = {}) {
+            Field("My gateway", {}, label = "Name")
+            Field("", {}, label = "Base URL", placeholder = "https://api.example.com", mono = true)
+            Field("ws://relay.example.com", {}, supporting = "Use wss://, or ws:// to a .onion address", isError = true, mono = true)
+            Field("-y\n@modelcontextprotocol/server-filesystem", {}, label = "Arguments, one per line", mono = true, singleLine = false)
+            Field("sk-live-0123456789", {}, label = "API token", secret = true)
+        }
+    },
     "logs" to {
         LogsContent(
             lines = listOf(
@@ -612,6 +624,7 @@ class DesignSnapshotTest {
     @Test fun restore() = paparazzi.page("restore")
     @Test fun restore_on() = paparazzi.page("restore_on")
     @Test fun logs() = paparazzi.page("logs")
+    @Test fun fields() = paparazzi.page("fields")
 }
 
 /** The long pages whole, on a very tall screen, to see everything below the fold. */
