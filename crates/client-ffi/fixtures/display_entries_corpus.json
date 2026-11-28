@@ -60,6 +60,7 @@
     },
     {
       "added": 0,
+      "durationMs": 0,
       "failed": 0,
       "kind": "toolGroup",
       "removed": 0,
@@ -83,6 +84,7 @@
     },
     {
       "added": 0,
+      "durationMs": 4800,
       "failed": 0,
       "kind": "toolGroup",
       "removed": 0,
@@ -94,6 +96,7 @@
           "callId": "tu-read",
           "children": [],
           "diffs": [],
+          "durationMs": 4800,
           "input": null,
           "isSubAgent": false,
           "result": {
@@ -115,6 +118,7 @@
           "callId": "tu-grep",
           "children": [],
           "diffs": [],
+          "durationMs": 1200,
           "input": null,
           "isSubAgent": true,
           "result": {
@@ -169,6 +173,7 @@
     },
     {
       "added": 1,
+      "durationMs": 32500,
       "failed": 1,
       "kind": "toolGroup",
       "removed": 1,
@@ -201,6 +206,7 @@
               "truncated": false
             }
           ],
+          "durationMs": 4600,
           "input": null,
           "isSubAgent": false,
           "result": {
@@ -222,6 +228,7 @@
           "callId": "tu-test",
           "children": [],
           "diffs": [],
+          "durationMs": 26700,
           "input": "cargo test -p core \\\n  -- reconnect",
           "isSubAgent": false,
           "result": {
@@ -259,6 +266,7 @@
     },
     {
       "added": 0,
+      "durationMs": null,
       "failed": 0,
       "kind": "toolGroup",
       "removed": 0,
@@ -275,6 +283,7 @@
               "callId": "tu-sub-grep",
               "children": [],
               "diffs": [],
+              "durationMs": 1200,
               "input": null,
               "isSubAgent": true,
               "result": {
@@ -296,6 +305,7 @@
               "callId": "tu-sub-read",
               "children": [],
               "diffs": [],
+              "durationMs": null,
               "input": null,
               "isSubAgent": true,
               "result": null,
@@ -310,6 +320,7 @@
             }
           ],
           "diffs": [],
+          "durationMs": null,
           "input": "Find every place a socket reconnects and report which ones reset the backoff.",
           "isSubAgent": false,
           "result": null,
@@ -328,6 +339,7 @@
           "callId": "tu-todo",
           "children": [],
           "diffs": [],
+          "durationMs": 2400,
           "input": null,
           "isSubAgent": false,
           "result": {
@@ -363,6 +375,7 @@
           "callId": "tu-bg",
           "children": [],
           "diffs": [],
+          "durationMs": null,
           "input": null,
           "isSubAgent": false,
           "result": {

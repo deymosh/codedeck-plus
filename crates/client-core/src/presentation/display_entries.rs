@@ -11,7 +11,9 @@
 //!   summarized the way a person would say it ("Ran 3 commands, read a
 //!   file"). A call carries its result wherever the result landed in the
 //!   transcript (a permission card between the two does not split them); a
-//!   result whose call is unknown stays a step of its own.
+//!   result whose call is unknown stays a step of its own. A call that has
+//!   its result, and a group whose calls all do, say how long they took
+//!   (`timing.rs`).
 //! - `diff` → folded into the call that made it (its lines and +/− counts
 //!   ride the call, and the counts add up on the group); a diff no known
 //!   call claims is a standalone card.
@@ -37,6 +39,8 @@ use protocol::common::{
     QuestionOption, Role, TaskKind, TaskStatus, TodoItem, ToolKind,
 };
 use serde::Serialize;
+
+use super::timing::{epoch_ms, Waits};
 
 // These rows cross to the UI as one JSON blob per session (`crates/client-ffi`'s
 // `UniffiTranscriptRowsView.display_entries_json`). `tag = "kind"` gives
@@ -116,6 +120,12 @@ pub enum ToolStep {
         /// Where the background task this call started stands, when it
         /// started one.
         background: Option<TaskStatus>,
+        /// How long it took, from the call to its result, less any time the
+        /// agent waited on the user ([`timing`](super::timing)); `None` until
+        /// the result lands, when a time is unreadable, and for a call that
+        /// started a background task (its result says only that the task
+        /// started, so its time would pass for the task's).
+        duration_ms: Option<u64>,
     },
     /// A result whose call is not in the transcript.
     Result { seq: u64, text: String, is_error: bool },
@@ -259,6 +269,10 @@ pub enum DisplayEntry {
         removed: u32,
         /// Calls whose result is an error.
         failed: u32,
+        /// How long the run took, from its first step to the last result,
+        /// less any time the agent waited on the user; `None` while a call
+        /// in it has no result, or when a time is unreadable.
+        duration_ms: Option<u64>,
     },
     Diff {
         seq: u64,
@@ -397,13 +411,26 @@ struct Builder {
     questions: Vec<QuestionView>,
     question_request: Option<String>,
     question_seq: u64,
+    /// The open group's first and last moment, while every step in it has
+    /// both ([`step_span`]); `None` once one does not.
+    group_span: Option<(u64, u64)>,
+    /// The spans of the open group's calls, for [`Waits::group_busy`].
+    group_calls: Vec<(u64, u64)>,
+    waits: Waits,
 }
 
 impl Builder {
-    fn push_step(&mut self, seq: u64, step: ToolStep) {
+    fn push_step(&mut self, seq: u64, step: ToolStep, span: Option<(u64, u64)>) {
         self.flush_questions();
         if self.steps.is_empty() {
             self.group_seq = seq;
+            self.group_span = span;
+            self.group_calls.clear();
+        } else {
+            self.group_span = self.group_span.zip(span).map(|((a, b), (c, d))| (a.min(c), b.max(d)));
+        }
+        if let (ToolStep::Call { .. }, Some(span)) = (&step, span) {
+            self.group_calls.push(span);
         }
         self.steps.push(step);
     }
@@ -422,6 +449,10 @@ impl Builder {
             added,
             removed,
             failed,
+            duration_ms: self
+                .group_span
+                .take()
+                .and_then(|(from, to)| self.waits.group_busy(from, to, &self.group_calls)),
         });
     }
 
@@ -446,10 +477,48 @@ impl Builder {
     }
 }
 
+/// The spans the agent spent waiting on the user: from the first entry of
+/// each card (a permission, a plan approval, a question) to the `resolved`
+/// entry that answered it. A card that is still open has no span yet — no
+/// call it holds up has a result, so none has a time either.
+fn waits(source: &[SeqEntry]) -> Waits {
+    let mut open: HashMap<&str, u64> = HashMap::new();
+    let mut spans = Vec::new();
+    for item in source {
+        let at = || epoch_ms(&item.entry.timestamp);
+        match &item.entry.body {
+            EntryBody::PermissionRequest { request_id, .. }
+            | EntryBody::PlanApproval { request_id, .. }
+            | EntryBody::Question { request_id, .. } => {
+                if let (false, Some(ms)) = (open.contains_key(request_id.as_str()), at()) {
+                    open.insert(request_id, ms);
+                }
+            }
+            EntryBody::Resolved { request_id, .. } => {
+                if let (Some(from), Some(to)) = (open.remove(request_id.as_str()), at()) {
+                    spans.push((from, to));
+                }
+            }
+            _ => {}
+        }
+    }
+    Waits::new(spans)
+}
+
+/// A step's first and last moment: a call's from it to its result (none
+/// before the result lands), anything else the moment it was written.
+fn step_span(step: &ToolStep, at: Option<u64>, ended: Option<u64>) -> Option<(u64, u64)> {
+    match step {
+        ToolStep::Call { .. } => at.zip(ended),
+        _ => at.map(|ms| (ms, ms)),
+    }
+}
+
 pub fn build_display_entries(source: &[SeqEntry]) -> Vec<DisplayEntry> {
-    // Results by call id, and the calls that exist, so a call carries its
-    // result wherever it landed and a paired result never renders twice.
-    let mut results: HashMap<&str, ToolResultView> = HashMap::new();
+    // Results by call id, with when each landed, and the calls that exist,
+    // so a call carries its result wherever it landed and a paired result
+    // never renders twice.
+    let mut results: HashMap<&str, (ToolResultView, Option<u64>)> = HashMap::new();
     let mut calls: HashSet<&str> = HashSet::new();
     let mut diffs: HashMap<&str, Vec<FileDiffView>> = HashMap::new();
     for item in source {
@@ -457,10 +526,13 @@ pub fn build_display_entries(source: &[SeqEntry]) -> Vec<DisplayEntry> {
             EntryBody::ToolResult { call_id, text, is_error } => {
                 results.insert(
                     call_id,
-                    ToolResultView {
-                        text: text.clone(),
-                        is_error: *is_error,
-                    },
+                    (
+                        ToolResultView {
+                            text: text.clone(),
+                            is_error: *is_error,
+                        },
+                        epoch_ms(&item.entry.timestamp),
+                    ),
                 );
             }
             EntryBody::ToolCall { call_id, .. } => {
@@ -469,6 +541,7 @@ pub fn build_display_entries(source: &[SeqEntry]) -> Vec<DisplayEntry> {
             _ => {}
         }
     }
+    let waits = waits(source);
     // Only diffs, checklists and tasks whose call is known ride it; a diff
     // no call claims stays a card.
     let mut todos: HashMap<&str, Vec<TodoItem>> = HashMap::new();
@@ -498,11 +571,16 @@ pub fn build_display_entries(source: &[SeqEntry]) -> Vec<DisplayEntry> {
         questions: Vec::new(),
         question_request: None,
         question_seq: 0,
+        group_span: None,
+        group_calls: Vec::new(),
+        waits,
     };
 
     for item in source.iter().filter(|e| !is_hidden_entry(&e.entry)) {
         let seq = item.seq;
         let entry = &item.entry;
+        let at = epoch_ms(&entry.timestamp);
+        let mut ended = None;
         let step = match &entry.body {
             EntryBody::ToolCall {
                 call_id,
@@ -513,6 +591,8 @@ pub fn build_display_entries(source: &[SeqEntry]) -> Vec<DisplayEntry> {
                 ..
             } => {
                 let p = phrase(*kind);
+                let result = results.get(call_id.as_str());
+                ended = result.and_then(|(_, ms)| *ms);
                 Some(ToolStep::Call {
                     seq,
                     call_id: call_id.clone(),
@@ -524,11 +604,15 @@ pub fn build_display_entries(source: &[SeqEntry]) -> Vec<DisplayEntry> {
                     active_verb: p.active.to_string(),
                     is_sub_agent: entry.subagent.is_some(),
                     subagent: subagent_label(entry),
-                    result: results.get(call_id.as_str()).cloned(),
+                    result: result.map(|(view, _)| view.clone()),
                     diffs: diffs.remove(call_id.as_str()).unwrap_or_default(),
                     children: Vec::new(),
                     todos: todos.remove(call_id.as_str()).unwrap_or_default(),
                     background: background.get(call_id.as_str()).copied(),
+                    duration_ms: at
+                        .zip(ended)
+                        .filter(|_| !background.contains_key(call_id.as_str()))
+                        .and_then(|(from, to)| b.waits.busy(from, to)),
                 })
             }
             // A paired result rides its call.
@@ -552,7 +636,10 @@ pub fn build_display_entries(source: &[SeqEntry]) -> Vec<DisplayEntry> {
             let parent = entry.subagent.as_ref().and_then(|s| s.parent_call_id.as_deref());
             match parent.filter(|p| calls.contains(p)) {
                 Some(parent) => children.entry(parent.to_string()).or_default().push(step),
-                None => b.push_step(seq, step),
+                None => {
+                    let span = step_span(&step, at, ended);
+                    b.push_step(seq, step, span);
+                }
             }
             continue;
         }
@@ -809,6 +896,27 @@ mod tests {
             .collect()
     }
 
+    /// Entries written at the given second of 2026-08-05 12:00 UTC.
+    fn timed(entries: &[(u32, serde_json::Value)]) -> Vec<SeqEntry> {
+        let mut out = seq(&entries.iter().map(|(_, v)| v.clone()).collect::<Vec<_>>());
+        for (item, (second, _)) in out.iter_mut().zip(entries) {
+            item.entry.timestamp = format!("2026-08-05T12:{:02}:{:02}.000Z", second / 60, second % 60);
+        }
+        out
+    }
+
+    fn durations(d: &DisplayEntry) -> (Option<u64>, Vec<Option<u64>>) {
+        let DisplayEntry::ToolGroup { steps, duration_ms, .. } = d else { panic!("{d:?}") };
+        let calls = steps
+            .iter()
+            .filter_map(|s| match s {
+                ToolStep::Call { duration_ms, .. } => Some(*duration_ms),
+                _ => None,
+            })
+            .collect();
+        (*duration_ms, calls)
+    }
+
     fn kinds(d: &[DisplayEntry]) -> Vec<&'static str> {
         d.iter()
             .map(|x| match x {
@@ -878,6 +986,84 @@ mod tests {
         assert_eq!(steps.len(), 1);
         assert!(matches!(&steps[0], ToolStep::Call { result: Some(r), verb, active_verb, .. }
             if r.text == "ok" && verb == "Ran" && active_verb == "Running"));
+    }
+
+    #[test]
+    fn a_step_takes_from_its_call_to_its_result_and_a_group_from_its_first_step_to_its_last() {
+        let d = build_display_entries(&timed(&[
+            (0, json!({"entryType":"thinking","text":"hmm"})),
+            (2, call("c1")),
+            (3, call("c2")),
+            (10, result("c2", "ok")),
+            (30, result("c1", "ok")),
+        ]));
+        assert_eq!(durations(&d[0]), (Some(30_000), vec![Some(28_000), Some(7_000)]));
+    }
+
+    #[test]
+    fn a_call_still_running_has_no_time_and_neither_has_its_group() {
+        let d = build_display_entries(&timed(&[(0, call("c1")), (5, result("c1", "ok")), (6, call("c2"))]));
+        assert_eq!(durations(&d[0]), (None, vec![Some(5_000), None]));
+    }
+
+    #[test]
+    fn time_spent_waiting_on_the_user_is_not_the_steps() {
+        let d = build_display_entries(&timed(&[
+            (0, call("c1")),
+            (1, perm("p1")),
+            (61, json!({"entryType":"resolved","requestId":"p1","summary":"Allowed"})),
+            (62, result("c1", "removed")),
+            // an ask still open holds up nothing that has a time
+            (63, perm("p2")),
+        ]));
+        assert_eq!(kinds(&d), ["tools", "permission", "permission"]);
+        assert_eq!(durations(&d[0]), (Some(2_000), vec![Some(2_000)]));
+    }
+
+    #[test]
+    fn a_call_running_beside_one_that_waits_keeps_its_time() {
+        let d = build_display_entries(&timed(&[
+            (0, call("a")),
+            (1, call("b")),
+            (2, perm("p1")),
+            (10, result("a", "ok")),
+            (62, json!({"entryType":"resolved","requestId":"p1","summary":"Allowed"})),
+            (63, result("b", "ok")),
+        ]));
+        // the group was busy while `a` ran, idle only while nothing but the card did
+        assert_eq!(durations(&d[0]), (Some(11_000), vec![Some(10_000), Some(2_000)]));
+    }
+
+    #[test]
+    fn a_sub_agents_calls_have_their_own_times() {
+        let sub = Subagent { label: None, parent_call_id: Some("a1".into()) };
+        let mut child = call("c1");
+        child["subagent"] = serde_json::to_value(&sub).unwrap();
+        let mut child_result = result("c1", "ok");
+        child_result["subagent"] = serde_json::to_value(&sub).unwrap();
+        let agent = json!({"entryType":"tool_call","callId":"a1","toolName":"Task","kind":"agent","title":"look"});
+        let d = build_display_entries(&timed(&[(0, agent), (1, child), (4, child_result), (9, result("a1", "done"))]));
+        assert_eq!(durations(&d[0]), (Some(9_000), vec![Some(9_000)]));
+        let DisplayEntry::ToolGroup { steps, .. } = &d[0] else { panic!() };
+        let ToolStep::Call { children, .. } = &steps[0] else { panic!() };
+        assert!(matches!(&children[0], ToolStep::Call { duration_ms: Some(3_000), .. }));
+    }
+
+    #[test]
+    fn a_call_that_started_a_background_task_has_no_time_of_its_own() {
+        let bash = json!({"entryType":"tool_call","callId":"b","toolName":"Bash","kind":"execute","title":"npm run dev"});
+        let task = json!({"entryType":"background_task","taskId":"t1","kind":"shell","title":"npm run dev","status":"running","callId":"b"});
+        let d = build_display_entries(&timed(&[(0, bash), (1, task), (3, result("b", "started")), (4, call("c1")), (6, result("c1", "ok"))]));
+        // the group still spans the launch
+        assert_eq!(durations(&d[0]), (Some(6_000), vec![None, Some(2_000)]));
+    }
+
+    #[test]
+    fn an_unreadable_time_costs_only_its_own_steps() {
+        let mut d = timed(&[(0, call("c1")), (1, result("c1", "ok")), (2, call("c2")), (5, result("c2", "ok"))]);
+        d[0].entry.timestamp = "yesterday".into();
+        let d = build_display_entries(&d);
+        assert_eq!(durations(&d[0]), (None, vec![None, Some(3_000)]));
     }
 
     #[test]

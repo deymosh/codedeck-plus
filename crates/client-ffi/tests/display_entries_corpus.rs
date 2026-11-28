@@ -96,10 +96,21 @@ fn corpus() -> Vec<SeqEntry> {
             "reason":"Tests need a human while CI is red","hook":"PreToolUse:Bash","hookPlugin":"guard-rails"}),
         json!({"entryType":"turn_complete"}),
     ];
+    // Entries 1.2 s apart, but for a permission answered after 40 s, an edit
+    // that took 3.4 s and a test run of 26.7 s — so the rows carry times
+    // worth showing, one of them less a wait on the user.
+    let mut at_ms = 0u64;
     wire.into_iter()
         .enumerate()
         .map(|(i, mut v)| {
-            v["timestamp"] = json!("2026-09-16T00:00:00Z");
+            at_ms += match i {
+                0 => 0,
+                8 => 40_000,
+                12 => 3_400,
+                14 => 26_700,
+                _ => 1_200,
+            };
+            v["timestamp"] = json!(format!("2026-09-16T00:{:02}:{:02}.{:03}Z", at_ms / 60_000, at_ms / 1_000 % 60, at_ms % 1_000));
             SeqEntry {
                 seq: i as u64 + 1,
                 entry: serde_json::from_value::<OutputEntry>(v).expect("a valid v11 entry"),
