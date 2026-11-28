@@ -123,6 +123,19 @@ live('Pi against the fake model', () => {
     await rm(cwd, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   });
 
+  /** The only machine variables a session gets: none, but on Windows the
+   *  two Pi looks for Git Bash under first (`%ProgramFiles%\Git\bin`), as
+   *  every bridge's environment has them. Without them Pi finds it by
+   *  spawning `where git.exe` and `git var GIT_SHELL_PATH`, 5 s timeouts
+   *  each; on a loaded runner one runs out, Pi reports no bash, the session
+   *  switches its `bash` tool off and the model is offered only PowerShell. */
+  const shellLookupEnv: Record<string, string> =
+    process.platform === 'win32'
+      ? Object.fromEntries(
+          ['ProgramFiles', 'ProgramFiles(x86)'].flatMap((name) => (process.env[name] ? [[name, process.env[name]!]] : [])),
+        )
+      : {};
+
   /** A session bound to the local server the way the bridge binds one to a
    *  provider profile. */
   function start(handlers: Handlers = {}, overrides: Partial<StartSession> = {}): RecordingContext {
@@ -133,7 +146,7 @@ live('Pi against the fake model', () => {
       installPi: async () => piPath!,
       log: (line) => ctx.log(line),
     });
-    const driver = new PiDriver({ runtime, home, baseEnv: {}, log: (line) => ctx.log(line) });
+    const driver = new PiDriver({ runtime, home, baseEnv: shellLookupEnv, log: (line) => ctx.log(line) });
     session = driver.startSession(
       {
         sessionId: `live-${Date.now()}`,
@@ -366,7 +379,7 @@ live('Pi against the fake model', () => {
    * where there is a /proc, the initial environment of the Pi that started it
    * to `pi-environ-<name>.txt` — readable by any process of the same user,
    * and unchanged by a variable Pi deletes later. Shell builtins only: the
-   * session's environment has no PATH (`baseEnv: {}`).
+   * session's environment has no PATH (`shellLookupEnv`).
    */
   const dumpEnvironment = (name: string): string =>
     `export -p > env-${name}.txt; ` +
