@@ -79,6 +79,11 @@ pub struct AgentSupports {
     /// `interrupt` stops the running turn.
     #[serde(default)]
     pub interrupt: bool,
+    /// A message sent while a turn runs reaches that turn, at the agent's
+    /// next step. Without it the agent takes the message once the turn
+    /// ends, so a client has no choice to offer between that and `queue`.
+    #[serde(default)]
+    pub steer: bool,
     /// `commands-request` returns the slash commands a session of this agent
     /// understands.
     #[serde(default)]
@@ -880,6 +885,37 @@ pub struct RemoteSessionInfo {
     pub provider_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_label: Option<String>,
+    /// Messages sent with `queue` that the bridge still holds, in the order
+    /// they will go. While a turn runs, the next goes when it ends; on a
+    /// session not running a turn they are held (after a stop or a bridge
+    /// restart) until a turn the user starts has ended, or `queued-action`
+    /// sends them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub queued: Vec<QueuedInput>,
+}
+
+/// One message a session holds (see [`RemoteSessionInfo::queued`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct QueuedInput {
+    /// The `inputId` it was sent with (the bridge's own when it had none).
+    pub id: String,
+    /// The start of its text, at most [`QUEUED_PREVIEW_CHARS`] characters
+    /// with `…` after a cut: every listing carries it, so the whole text
+    /// stays with the client that wrote it.
+    pub preview: String,
+}
+
+/// The longest [`QueuedInput::preview`], in characters (before the `…`).
+pub const QUEUED_PREVIEW_CHARS: usize = 200;
+
+/// A message's [`QueuedInput::preview`].
+pub fn queued_preview(text: &str) -> String {
+    let text = text.trim();
+    match text.char_indices().nth(QUEUED_PREVIEW_CHARS) {
+        Some((cut, _)) => format!("{}…", text[..cut].trim_end()),
+        None => text.to_string(),
+    }
 }
 
 // --- provider base URL rule (CDX-071) ---
@@ -1529,6 +1565,15 @@ open_vocabulary!(TerminalVia, Unknown, [Direct, Onion, Relay, Unknown]);
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_queued_preview_is_cut_on_a_character_with_a_mark() {
+        assert_eq!(queued_preview("  then run lint\n"), "then run lint");
+        let exact = "é".repeat(QUEUED_PREVIEW_CHARS);
+        assert_eq!(queued_preview(&exact), exact);
+        let long = format!("{} tail", "é".repeat(QUEUED_PREVIEW_CHARS));
+        assert_eq!(queued_preview(&long), format!("{exact}…"));
+    }
 
     #[test]
     fn redact_url_keeps_only_what_names_the_server() {

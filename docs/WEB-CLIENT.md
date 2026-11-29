@@ -149,8 +149,8 @@ live text only for the session on screen; it is present while a stream is
 open. Unpairing an identity ends the browsers it let in.
 
 **What a browser may send** (`bridge_core::browser_may_send`, which names
-every command so a new one is decided rather than let through): `input`, the
-three card responses, `set-option`, `sync-request`/`sync-ack`,
+every command so a new one is decided rather than let through): `input`,
+`queued-action`, the three card responses, `set-option`, `sync-request`/`sync-ack`,
 `create-session`, `refresh-sessions`, `close-session`, `interrupt`,
 `stop-task`, `create-folder`, `presence`, the read-only requests (usage,
 models, agent style, commands, personas, plugins, MCP, session MCP,

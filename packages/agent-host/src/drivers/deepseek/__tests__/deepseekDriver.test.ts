@@ -140,6 +140,7 @@ describe('DeepSeekDriver.info', () => {
       usage: false,
       providers: true,
       interrupt: true,
+      steer: true,
       commands: true,
       plugins: true,
       mcp: true,

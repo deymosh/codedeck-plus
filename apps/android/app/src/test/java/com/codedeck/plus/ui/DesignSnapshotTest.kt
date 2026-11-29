@@ -56,12 +56,14 @@ import uniffi.client_ffi.UniffiTerminalRefusal
 import uniffi.client_ffi.UniffiWebBrowser
 import uniffi.client_ffi.UniffiWebSignIn
 import uniffi.client_ffi.UniffiWebSignInState
+import uniffi.client_ffi.UniffiQueuedInput
 import uniffi.client_ffi.UniffiUsageData
 import uniffi.client_ffi.UniffiBackupStatus
 import uniffi.client_ffi.UniffiBackupView
 import com.codedeck.plus.ui.screens.SettingsHub
 import com.codedeck.plus.ui.session.Composer
 import com.codedeck.plus.ui.session.QuickPromptStrip
+import com.codedeck.plus.ui.session.QueuedStrip
 import com.codedeck.plus.ui.session.ContextDetails
 import com.codedeck.plus.ui.session.ContextRing
 import com.codedeck.plus.ui.session.OptionsPage
@@ -133,6 +135,8 @@ private val pages: Map<String, @Composable () -> Unit> = linkedMapOf(
             }
         }
     },
+    "session_queued" to { QueuedSession(running = true) },
+    "session_held" to { QueuedSession(running = false) },
     "session_new_claude" to { NewSession(claudeLook, DesignFixtures.claudeOptions, "Claude Code 2.1.283") },
     "session_new_opencode" to { NewSession(opencodeLook, DesignFixtures.opencodeOptions, "OpenCode 2.0.28") },
     "session_new_deepseek" to { NewSession(deepseekLook, DesignFixtures.deepseekOptions, "DeepSeek Harness 0.2.0-rc.2") },
@@ -550,6 +554,35 @@ private fun NewSession(look: AgentLook, options: SessionOptions, version: String
 /** A session waiting on [card]: the card in the transcript, and the
  *  approval dock in the composer's place — or, [hidden], the composer with
  *  the line that brings the dock back. */
+/** A session with messages queued behind its turn ([running]) or held after
+ *  a stop, and — while it runs — a new one typed with Queue beside Send. */
+@Composable
+private fun QueuedSession(running: Boolean) = Styled(claudeLook) {
+    val queued = listOf(
+        UniffiQueuedInput("q1", "Then run the whole test suite and fix whatever the reconnect change broke on the way"),
+        UniffiQueuedInput("q2", "Open a PR"),
+    )
+    Column(Modifier.background(Tokens.Bg)) {
+        SessionTopBar(
+            title = "Fix the flaky reconnect test", workspace = "/home/me/code/codedeck-plus",
+            sessionState = if (running) "running" else "idle", onBack = {}, trailing = { ContextRing(42.0) {} },
+        )
+        TranscriptList(
+            displayEntries = DesignFixtures.transcript().take(5), outboxItems = emptyList(), machine = workstation.pubkeyHex, sessionId = "s1",
+            syncState = "idle", contiguous = true, respondedCards = emptySet(), planApprovalChoices = emptyMap(), running = running,
+            activity = null, canStopTasks = false, dispatch = {}, modifier = Modifier.weight(1f),
+        )
+        QueuedStrip(queued, running = running, onSendNow = {}, onRemove = {})
+        Composer(
+            draft = TextFieldState(if (running) "and update the changelog" else ""), placeholder = "Message…", canAttach = true,
+            uploading = false, canSend = running, onStop = if (running) { {} } else null, onAttachPhoto = {}, onAttachFile = {},
+            onDictate = {}, onSend = {}, onQueue = if (running) { {} } else null,
+            options = { SessionOptionsChip(DesignFixtures.claudeOptions) {} },
+            mode = { SessionModeChip(DesignFixtures.claudeOptions, claudeLook.modeColor) {} },
+        )
+    }
+}
+
 @Composable
 private fun DockedSession(card: DisplayEntry, before: DisplayEntry? = null, hidden: Boolean = false) = Styled(claudeLook) {
     val entries = listOfNotNull(before, card)
@@ -599,6 +632,8 @@ class DesignSnapshotTest {
     @Test fun home_nothing_paired() = paparazzi.page("home_nothing_paired")
     @Test fun session() = paparazzi.page("session")
     @Test fun session_composer_opencode() = paparazzi.page("session_composer_opencode")
+    @Test fun session_queued() = paparazzi.page("session_queued")
+    @Test fun session_held() = paparazzi.page("session_held")
     @Test fun session_options_persona() = paparazzi.page("session_options_persona")
     @Test fun session_new_claude() = paparazzi.page("session_new_claude")
     @Test fun session_new_opencode() = paparazzi.page("session_new_opencode")

@@ -449,6 +449,12 @@ export type AgentSupports = {
 	/**  `interrupt` stops the running turn. */
 	interrupt?: boolean,
 	/**
+	 *  A message sent while a turn runs reaches that turn, at the agent's
+	 *  next step. Without it the agent takes the message once the turn
+	 *  ends, so a client has no choice to offer between that and `queue`.
+	 */
+	steer?: boolean,
+	/**
 	 *  `commands-request` returns the slash commands a session of this agent
 	 *  understands.
 	 */

@@ -256,7 +256,7 @@ export class FakeDriver implements Driver {
       ],
       defaultMode: 'default',
       defaultPersona: 'build',
-      supports: { models: true, usage: true, providers: false, interrupt: true, commands: true, plugins: true, mcp: true, tasks: false, personas: true },
+      supports: { models: true, usage: true, providers: false, interrupt: true, steer: true, commands: true, plugins: true, mcp: true, tasks: false, personas: true },
       credentials: [{ id: 'fake_token', label: 'Fake token', envVar: 'FAKE_AGENT_TOKEN' }],
     };
   }

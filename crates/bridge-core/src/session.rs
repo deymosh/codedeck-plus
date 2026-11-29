@@ -68,6 +68,11 @@ pub(crate) struct Runner {
     pub card_seq: u64,
     /// Input that arrived while the host was down, sent once it is back.
     pub queued: Vec<String>,
+    /// The messages the record holds for later wait for the user: a turn
+    /// that ended by a stop, or one this run never saw start (a restart),
+    /// did not end the way the user queued them behind. Cleared when the
+    /// user's next message goes to the agent.
+    pub queue_held: bool,
     /// Messages sent to the agent, for dropping its echo of them.
     pub authored: VecDeque<String>,
     pub meta_requested: bool,
@@ -100,6 +105,7 @@ impl Runner {
             cards: BTreeMap::new(),
             card_seq: 0,
             queued: Vec::new(),
+            queue_held: true,
             authored: VecDeque::new(),
             meta_requested: titled,
             summarized: titled,

@@ -1230,6 +1230,8 @@ export class PiDriver implements Driver {
         usage: false,
         providers: true,
         interrupt: true,
+        // Pi's `steer` lands the message after the running tool calls.
+        steer: true,
         commands: true,
         accounts: true,
         plugins: true,

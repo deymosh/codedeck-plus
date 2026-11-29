@@ -266,17 +266,42 @@ question.
 
 ### Input
 
-`input {sessionId, text, inputId?}` → `input-ack {sessionId, inputId}` or
+`input {sessionId, text, inputId?, queue?}` → `input-ack {sessionId, inputId}` or
 `input-failed {sessionId, inputId?, reason, detail?}`:
 
 | Reason | Meaning |
 |---|---|
 | `no-session` | The bridge knows no session with this id. |
-| `error` | The session exists but is not running. |
+| `error` | The session exists but is not running — or, with `detail`, a queued message it refused (a session holds at most 50). |
 | `file` | An `upload-file` the bridge could not receive; `detail` says why, for a person to read. |
 
 The bridge writes the user's transcript entry itself (agents do not reliably
 echo input) and drops an agent's echo of it.
+
+**Steer or queue.** A message sent while a turn runs reaches that turn at the
+agent's next step, for agents with `supports.steer` (every agent today);
+others take it once the turn ends. With `queue: true` the bridge holds it
+instead — the same for every agent, since the queue is the bridge's, not a
+driver's:
+
+- It is held while a turn runs, a card waits on the user, or earlier queued
+  messages are still held; otherwise it goes at once. `input-ack` then says
+  it is held, and the session's listing carries it in `queued: [{id,
+  preview}]` (its `inputId`, or the bridge's own id when it had none; the
+  first 200 characters, `…` after a cut — the whole text stays with the
+  client that wrote it).
+- When a turn ends, the next one goes, one per turn, in order; its
+  transcript entry is written then, not when it came.
+- A stop, an agent restart or a bridge restart leaves the queue held: the
+  turn it waited behind did not end that way, and a stop never starts work
+  by itself. It goes again once the user's next message has gone and that
+  turn ended. Held messages are kept on the session's record, so a restart
+  loses none the bridge acknowledged.
+- `queued-action {sessionId, inputId, action}` acts on one: `send-now` sends
+  it as a plain `input` would go (into the running turn, or as a new one)
+  — except while a question waits, which would take it as its answer, so it
+  stays held — and `remove` drops it. No reply but the next listing; an id no longer held is
+  ignored. A resend under a held id is held once.
 
 `interrupt {sessionId}` stops the running turn. `stop-task {sessionId,
 taskId}` stops one background task, for agents with `supports.tasks`; the

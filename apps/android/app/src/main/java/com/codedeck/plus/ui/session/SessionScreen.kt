@@ -518,7 +518,13 @@ fun SessionScreen(
     var hiddenDock by remember(machine, sessionId) { mutableStateOf<String?>(null) }
     val docked = dockCard?.takeIf { it.requestId != hiddenDock }
 
-    fun send() {
+    // A turn the next message would meet: Send reaches it (for an agent that
+    // takes messages mid-turn), Queue holds the message until it ends.
+    val turnBusy = session?.state == "running" || session?.state == "waiting_permission"
+    // Unknown until the catalog arrives: a send then goes as it always did.
+    val canSteer = agent?.supportsSteer != false
+
+    fun send(queue: Boolean = false) {
         val text = draft.text.toString().trim()
         if (pendingFile != null) {
             sendWithFile(text)
@@ -545,6 +551,10 @@ fun SessionScreen(
                 sessionId = sessionId,
                 text = text,
                 inputId = UUID.randomUUID().toString(),
+                // An agent that cannot take it into the turn reads it only once
+                // the turn ends anyway: then the bridge holds it, where the
+                // phone can see it and take it back.
+                queue = queue || (turnBusy && !canSteer),
             ),
         )
     }
@@ -788,6 +798,16 @@ fun SessionScreen(
                 QuickPromptStrip(quickPromptsView?.prompts.orEmpty(), ::insertPrompt)
             }
 
+            // What the bridge holds for the next turns, above the controls.
+            if (docked == null) {
+                QueuedStrip(
+                    queued = session?.queued.orEmpty(),
+                    running = turnBusy,
+                    onSendNow = { id -> dispatch(UniffiIntent.SendQueuedNow(machine = machine, sessionId = sessionId, inputId = id)) },
+                    onRemove = { id -> dispatch(UniffiIntent.RemoveQueued(machine = machine, sessionId = sessionId, inputId = id)) },
+                )
+            }
+
             // A failed send sits right above the controls, the same way the
             // running turn's line does, with the message it failed to deliver.
             oldestFailed?.takeIf { docked == null }?.let { failed ->
@@ -914,7 +934,12 @@ fun SessionScreen(
                     onAttachPhoto = ::pickPhoto,
                     onAttachFile = ::pickFile,
                     onDictate = ::dictate,
-                    onSend = ::send,
+                    onSend = { send() },
+                    onQueue = if (turnBusy && canSteer && activeQuestion == null && pendingFile == null) {
+                        { send(queue = true) }
+                    } else {
+                        null
+                    },
                     focusRequester = inputFocus,
                     onInputBounds = { tapArea.input = it },
                     options = {

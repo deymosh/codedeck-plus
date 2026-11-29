@@ -30,6 +30,7 @@ fn info(id: &str) -> RemoteSessionInfo {
         seq_high: None,
         provider_id: None,
         provider_label: None,
+        queued: Vec::new(),
         turn_started_at: None,
     }
 }

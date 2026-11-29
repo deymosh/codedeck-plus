@@ -70,6 +70,11 @@ pub struct OutboxItem {
     #[serde(default)]
     #[specta(type = Option<specta_typescript::Number>)]
     pub attempt_started_at: Option<u64>,
+    /// Sent with `queue`: once acknowledged, the bridge holds it and lists
+    /// it in the session's `queued` until it goes, so the transcript's
+    /// pending row gives way to that list. A retry sends it queued again.
+    #[serde(default)]
+    pub queued: bool,
 }
 
 /// A JSON array of the items. Hydrate is total on garbage.
@@ -176,6 +181,7 @@ impl OutboxState {
             error: None,
             attempts: 0,
             attempt_started_at: None,
+            queued: false,
         }
     }
 

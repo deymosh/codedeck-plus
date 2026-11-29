@@ -655,6 +655,8 @@ export class QwenDriver implements Driver {
         providers: false,
         providerModels: true,
         interrupt: true,
+        // Qwen Code drains messages sent mid-turn into the running turn (see `steer`).
+        steer: true,
         commands: true,
         plugins: true,
         mcp: true,

@@ -23,6 +23,7 @@ use crate::session::{option_answer, permission_summary, CardKind, Phase, Runner,
 fn type_name(msg: &PhoneToBridge) -> &'static str {
     match msg {
         PhoneToBridge::Input(_) => "input",
+        PhoneToBridge::QueuedAction(_) => "queued-action",
         PhoneToBridge::PermissionResponse(_) => "permission-response",
         PhoneToBridge::QuestionResponse(_) => "question-response",
         PhoneToBridge::PlanResponse(_) => "plan-response",
@@ -143,6 +144,7 @@ impl Engine {
     pub(super) fn dispatch(&mut self, msg: PhoneToBridge, phone: &str, via: TerminalVia) {
         match msg {
             PhoneToBridge::Input(m) => self.on_input(m),
+            PhoneToBridge::QueuedAction(m) => self.on_queued_action(m),
             PhoneToBridge::PermissionResponse(m) => self.on_permission_response(m),
             PhoneToBridge::QuestionResponse(m) => self.on_question_response(m),
             PhoneToBridge::PlanResponse(m) => self.on_plan_response(m),
@@ -215,6 +217,9 @@ impl Engine {
     }
 
     fn on_input(&mut self, m: InputMsg) {
+        if m.queue {
+            return self.queue_input(m);
+        }
         if self.send_input(&m.session_id, m.text) {
             self.input_delivered(m.session_id, m.input_id);
             return;
@@ -224,7 +229,7 @@ impl Engine {
     }
 
     /// `input-ack`, when the sender gave an id to answer.
-    fn input_delivered(&mut self, session_id: String, input_id: Option<String>) {
+    pub(super) fn input_delivered(&mut self, session_id: String, input_id: Option<String>) {
         if let Some(input_id) = input_id {
             self.publish_all(BridgeToPhone::InputAck(InputAckMsg { session_id, input_id }));
         }
@@ -232,7 +237,7 @@ impl Engine {
 
     /// `input-failed` for a session that cannot take input: `no-session` for
     /// one never heard of, `error` for one known but not running.
-    fn input_not_running(&mut self, session_id: String, input_id: Option<String>) {
+    pub(super) fn input_not_running(&mut self, session_id: String, input_id: Option<String>) {
         let reason = if self.sessions.contains_key(&session_id) { InputFailedReason::Error } else { InputFailedReason::NoSession };
         self.publish_all(BridgeToPhone::InputFailed(InputFailedMsg { session_id, reason, input_id, detail: None }));
     }
@@ -448,6 +453,7 @@ impl Engine {
             committed: false,
             context_window: None,
             context_percentage: None,
+            queued: Vec::new(),
         };
         let mut run = Runner::new(Phase::Pending, StartKind::Create, false);
         run.pending_persona = persona;

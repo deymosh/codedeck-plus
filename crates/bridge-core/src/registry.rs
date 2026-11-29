@@ -16,7 +16,7 @@
 
 use std::collections::VecDeque;
 
-use protocol::common::{RemoteSessionInfo, SessionState};
+use protocol::common::{queued_preview, QueuedInput, RemoteSessionInfo, SessionState};
 use serde::{Deserialize, Serialize};
 
 pub const TOMBSTONE_CAP: usize = 100;
@@ -75,6 +75,19 @@ pub struct SessionRecord {
     pub context_window: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_percentage: Option<f64>,
+    /// Messages sent with `queue`, held until a turn ends — kept here so
+    /// a bridge restart does not lose what it already acknowledged.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub queued: Vec<QueuedMessage>,
+}
+
+/// A message held for a session's next turn.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueuedMessage {
+    /// The sender's `inputId`, or the bridge's own when it gave none.
+    pub id: String,
+    pub text: String,
 }
 
 impl SessionRecord {
@@ -101,6 +114,7 @@ impl SessionRecord {
             provider_id: self.provider_id.clone(),
             provider_label,
             turn_started_at: None,
+            queued: self.queued.iter().map(|q| QueuedInput { id: q.id.clone(), preview: queued_preview(&q.text) }).collect(),
         }
     }
 }
@@ -264,6 +278,7 @@ mod tests {
             committed: false,
             context_window: None,
             context_percentage: None,
+            queued: Vec::new(),
         }
     }
 

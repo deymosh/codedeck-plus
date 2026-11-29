@@ -894,6 +894,8 @@ export class ClaudeDriver implements Driver {
         usage: true,
         providers: true,
         interrupt: true,
+        // Claude Code folds a message pushed mid-turn into the turn between tool rounds.
+        steer: true,
         commands: true,
         plugins: this.plugins !== undefined,
         mcp: this.mcp !== undefined,

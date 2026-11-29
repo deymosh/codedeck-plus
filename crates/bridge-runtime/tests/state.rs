@@ -31,6 +31,7 @@ fn record(id: &str) -> SessionRecord {
         committed: true,
         context_window: Some(200_000),
         context_percentage: Some(12.5),
+        queued: Vec::new(),
     }
 }
 

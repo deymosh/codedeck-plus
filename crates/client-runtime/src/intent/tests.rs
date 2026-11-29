@@ -21,6 +21,7 @@ fn intent_json_shape_is_externally_tagged_camel_case() {
         session_id: "s1".into(),
         text: "hi".into(),
         input_id: "in-1".into(),
+        queue: false,
     };
     let v = serde_json::to_value(&i).unwrap();
     assert_eq!(
@@ -50,6 +51,7 @@ async fn send_input_queues_an_outbox_item_clears_unread_and_stamps_a_stopgap_tit
             session_id: "s1".into(),
             text: "fix the build\nplease".into(),
             input_id: "in-1".into(),
+            queue: false,
         },
         &kp,
         ctx(),
@@ -88,6 +90,26 @@ async fn retry_outbox_item_only_fires_for_a_failed_item() {
     );
     assert!(out.outbox_send.is_some());
     assert_eq!(s.outbox.items["in-1"].attempts, 2);
+}
+
+#[tokio::test]
+async fn a_queued_send_is_queued_on_the_wire_and_again_on_retry() {
+    let (mut s, kp) = stores().await;
+    s.machines.register_machine("m", "laptop", None, None, &[]);
+    let send = Intent::SendInput {
+        machine: "m".into(),
+        session_id: "s1".into(),
+        text: "then run lint".into(),
+        input_id: "in-1".into(),
+        queue: true,
+    };
+    let out = apply(&mut s, send, &kp, ctx());
+    assert!(s.outbox.items["in-1"].queued);
+    assert!(matches!(out.outbox_send.unwrap().msg, PhoneToBridge::Input(m) if m.queue));
+
+    s.outbox.fail("in-1", "no ack from bridge", 200);
+    let out = apply(&mut s, Intent::RetryOutboxItem { machine: "m".into(), id: "in-1".into() }, &kp, ctx());
+    assert!(matches!(out.outbox_send.unwrap().msg, PhoneToBridge::Input(m) if m.queue), "a retry keeps it queued");
 }
 
 #[tokio::test]
@@ -157,6 +179,7 @@ async fn delete_session_dismisses_removes_arms_the_undo_and_shows_a_toast() {
             seq_high: None,
             provider_id: None,
             provider_label: None,
+            queued: Vec::new(),
             turn_started_at: None,
         },
         0,
@@ -214,6 +237,7 @@ async fn remove_machine_forgets_it_deselects_and_queues_its_sessions_for_transcr
             seq_high: None,
             provider_id: None,
             provider_label: None,
+            queued: Vec::new(),
             turn_started_at: None,
         },
         0,

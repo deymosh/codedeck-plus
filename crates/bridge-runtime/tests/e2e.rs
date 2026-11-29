@@ -191,7 +191,7 @@ async fn has_text(store: &MemoryTranscriptStore, machine: &str, session: &str, n
 }
 
 async fn send(core: &Core, machine: &str, session: &str, text: &str, id: &str) {
-    core.dispatch(Intent::SendInput { machine: machine.into(), session_id: session.into(), text: text.into(), input_id: id.into() }).await;
+    core.dispatch(Intent::SendInput { machine: machine.into(), session_id: session.into(), text: text.into(), input_id: id.into(), queue: false }).await;
     until(&format!("input {id} to be confirmed"), || async {
         core.outbox_view().await.items.iter().any(|i| i.id == id && i.state == OutboxItemState::Confirmed).then_some(())
     })

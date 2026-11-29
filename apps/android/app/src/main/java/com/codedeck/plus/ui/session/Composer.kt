@@ -67,7 +67,9 @@ import uniffi.client_ffi.UniffiQuickPrompt
  * button that sends), then on the right one round button for the rest: Send
  * once something is typed; while a turn runs and nothing is, Stop;
  * otherwise dictation. A long press on it dictates whatever it shows, so
- * the microphone takes no room of its own. [onInputBounds] hears where the
+ * the microphone takes no room of its own. While a turn runs and something
+ * is typed, Send reaches that turn; [onQueue], when given, sits beside it
+ * to hold the message until the turn ends instead. [onInputBounds] hears where the
  * text's area is in the window, for the screen to tell a tap on it from a
  * tap elsewhere (which takes the focus off it).
  */
@@ -87,6 +89,9 @@ internal fun Composer(
     onAttachFile: () -> Unit,
     onDictate: () -> Unit,
     onSend: () -> Unit,
+    /** Holds the typed message until the running turn ends; `null` when
+     *  that is no choice (no turn runs, or Send already waits for it). */
+    onQueue: (() -> Unit)? = null,
     focusRequester: FocusRequester = FocusRequester(),
     onInputBounds: (Rect) -> Unit = {},
     options: (@Composable () -> Unit)? = null,
@@ -125,6 +130,10 @@ internal fun Composer(
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { options?.invoke() }
             mode?.invoke()
             Spacer(Modifier.width(Tokens.Space1))
+            if (canSend && onQueue != null) {
+                QueueButton(onQueue)
+                Spacer(Modifier.width(Tokens.Space1))
+            }
             // While a turn runs the button stops it — until something is typed:
             // then it sends, and the agent reads the message when it can.
             val stop = onStop != null && !canSend
@@ -163,6 +172,24 @@ internal fun Composer(
                 }
             }
         }
+    }
+}
+
+/** The quiet pill beside Send while a turn runs: the message waits for the
+ *  turn to end, where Send would reach the turn itself. */
+@Composable
+private fun QueueButton(onClick: () -> Unit) {
+    val shape = RoundedCornerShape(20.dp)
+    Box(
+        Modifier
+            .heightIn(min = 40.dp)
+            .clip(shape)
+            .border(1.dp, Tokens.BorderStrong, shape)
+            .clickable(onClickLabel = "Queue after this turn", onClick = onClick)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text("Queue", color = Tokens.Text, fontSize = Tokens.TextSm, maxLines = 1)
     }
 }
 

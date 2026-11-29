@@ -20,7 +20,7 @@
 //! plain ids the bridge validates.
 
 use client_runtime::intent::{Intent, SessionFileSend};
-use protocol::commands::{ProviderProfileWrite, QuestionAnswer};
+use protocol::commands::{ProviderProfileWrite, QuestionAnswer, QueuedAction};
 use protocol::common::{AccountAction, CredentialValues, ProviderModel, SessionOption};
 use protocol::tristate::Tristate;
 
@@ -142,6 +142,22 @@ pub enum UniffiIntent {
         machine: String,
         session_id: String,
         text: String,
+        input_id: String,
+        /// Hold it until the running turn ends; it is then listed in the
+        /// session's `queued` until it goes.
+        queue: bool,
+    },
+    /// Send a message the bridge holds for the session now (into the
+    /// running turn, like a plain send).
+    SendQueuedNow {
+        machine: String,
+        session_id: String,
+        input_id: String,
+    },
+    /// Drop a message the bridge holds for the session, unsent.
+    RemoveQueued {
+        machine: String,
+        session_id: String,
         input_id: String,
     },
     /// Attach a file to `session_id`'s next input. The loop uploads it to
@@ -611,8 +627,8 @@ impl TryFrom<UniffiIntent> for Intent {
 
     fn try_from(i: UniffiIntent) -> Result<Self, Self::Error> {
         Ok(match i {
-            UniffiIntent::SendInput { machine, session_id, text, input_id } => {
-                Intent::SendInput { machine, session_id, text, input_id }
+            UniffiIntent::SendInput { machine, session_id, text, input_id, queue } => {
+                Intent::SendInput { machine, session_id, text, input_id, queue }
             }
             UniffiIntent::SendSessionFile { machine, session_id, text, data, filename, mime_type, input_id } => {
                 Intent::SendSessionFile(SessionFileSend {
@@ -626,6 +642,12 @@ impl TryFrom<UniffiIntent> for Intent {
                 })
             }
             UniffiIntent::Interrupt { machine, session_id } => Intent::Interrupt { machine, session_id },
+            UniffiIntent::SendQueuedNow { machine, session_id, input_id } => {
+                Intent::QueuedAction { machine, session_id, input_id, action: QueuedAction::SendNow }
+            }
+            UniffiIntent::RemoveQueued { machine, session_id, input_id } => {
+                Intent::QueuedAction { machine, session_id, input_id, action: QueuedAction::Remove }
+            }
             UniffiIntent::StopTask { machine, session_id, task_id } => Intent::StopTask { machine, session_id, task_id },
             UniffiIntent::CloseSession { machine, session_id } => Intent::CloseSession { machine, session_id },
             UniffiIntent::RefreshSessions { machine } => Intent::RefreshSessions { machine },
@@ -846,6 +868,7 @@ mod tests {
             session_id: "s".into(),
             text: "hi".into(),
             input_id: "i1".into(),
+            queue: true,
         };
         let mapped: Intent = intent.try_into().unwrap();
         assert_eq!(
@@ -855,7 +878,19 @@ mod tests {
                 session_id: "s".into(),
                 text: "hi".into(),
                 input_id: "i1".into(),
+                queue: true,
             }
+        );
+    }
+
+    #[test]
+    fn the_queued_actions_name_the_held_message() {
+        let mapped: Intent = UniffiIntent::RemoveQueued { machine: "m".into(), session_id: "s".into(), input_id: "q".into() }
+            .try_into()
+            .unwrap();
+        assert_eq!(
+            mapped,
+            Intent::QueuedAction { machine: "m".into(), session_id: "s".into(), input_id: "q".into(), action: QueuedAction::Remove }
         );
     }
 
