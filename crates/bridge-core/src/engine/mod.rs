@@ -25,6 +25,8 @@ mod mcp;
 mod pairing;
 mod permission_rules;
 mod phone;
+mod queue;
+pub use queue::MAX_QUEUED;
 mod session_keys;
 pub use session_keys::MAX_CLIENTS;
 pub use web::{browser_may_send, MAX_WEB_SIGN_IN_CODES};

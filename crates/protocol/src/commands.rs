@@ -13,13 +13,50 @@ use super::common::{
 use super::tristate::Tristate;
 use crate::ranges::SeqRange;
 
+/// A message for a session. Sent while a turn runs, it reaches that turn
+/// (agents with `supports.steer`; others take it once the turn ends) —
+/// unless `queue` is set: then the bridge holds it until the turn ends, and
+/// lists it in the session's `queued` until then.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct InputMsg {
     pub session_id: String,
     pub text: String,
+    /// The sender's id for this message, answered by `input-ack` (or
+    /// `input-failed`). A queued message is listed under it, and
+    /// `queued-action` names it by it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_id: Option<String>,
+    /// Hold the message until the running turn ends, then send it as the
+    /// next one; queued messages go one per turn, in the order they came.
+    /// The `input-ack` then says it is held, not that the agent has it.
+    /// With no turn running and nothing held, it is sent at once.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub queue: bool,
+}
+
+/// What `queued-action` does to a held message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "kebab-case")]
+pub enum QueuedAction {
+    /// Send it now, as a message sent without `queue` would go: into the
+    /// running turn, or as a new one. Not while a question waits, which
+    /// would take it as its answer: it then stays held.
+    SendNow,
+    /// Drop it unsent.
+    Remove,
+}
+
+/// Act on a message the bridge holds for a session (one of its `queued`,
+/// by id). No reply: the session's next listing no longer has it, and one
+/// sent now shows in the transcript. An id the session does not hold (it
+/// was just sent, or another client removed it) is ignored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct QueuedActionMsg {
+    pub session_id: String,
+    pub input_id: String,
+    pub action: QueuedAction,
 }
 
 /// Answer to a `permission_request` entry: one of its `options[].id`.
@@ -603,6 +640,8 @@ pub struct WebBrowserSignOutMsg {
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum PhoneToBridge {
     Input(InputMsg),
+    /// Send now or remove a message held by `input`'s `queue`.
+    QueuedAction(QueuedActionMsg),
     PermissionResponse(PermissionResponseMsg),
     QuestionResponse(QuestionResponseMsg),
     PlanResponse(PlanResponseMsg),
@@ -687,7 +726,17 @@ mod tests {
         let m = rt(&json!({"v":12,"type":"input","sessionId":"s","text":"hi","inputId":"i1"}));
         assert!(matches!(m, PhoneToBridge::Input(InputMsg { ref session_id, .. }) if session_id == "s"));
         let m = rt(&json!({"v":12,"type":"input","sessionId":"s","text":""}));
-        assert!(matches!(m, PhoneToBridge::Input(InputMsg { input_id: None, .. })));
+        assert!(matches!(m, PhoneToBridge::Input(InputMsg { input_id: None, queue: false, .. })));
+        let m = rt(&json!({"v":12,"type":"input","sessionId":"s","text":"later","inputId":"i2","queue":true}));
+        assert!(matches!(m, PhoneToBridge::Input(InputMsg { queue: true, .. })));
+    }
+
+    #[test]
+    fn a_queued_action_names_the_message_and_what_to_do() {
+        let m = rt(&json!({"v":12,"type":"queued-action","sessionId":"s","inputId":"i","action":"send-now"}));
+        assert!(matches!(m, PhoneToBridge::QueuedAction(QueuedActionMsg { action: QueuedAction::SendNow, .. })));
+        assert!(serde_json::from_str::<PhoneToBridge>(r#"{"v":12,"type":"queued-action","sessionId":"s","action":"remove"}"#).is_err());
+        assert!(serde_json::from_str::<PhoneToBridge>(r#"{"v":12,"type":"queued-action","sessionId":"s","inputId":"i","action":"edit"}"#).is_err());
     }
 
     #[test]

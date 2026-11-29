@@ -102,6 +102,7 @@ fn bridge_to_phone_rejected_are_errors() {
 fn p2b_type(m: &PhoneToBridge) -> &'static str {
     match m {
         PhoneToBridge::Input(_) => "input",
+        PhoneToBridge::QueuedAction(_) => "queued-action",
         PhoneToBridge::PermissionResponse(_) => "permission-response",
         PhoneToBridge::QuestionResponse(_) => "question-response",
         PhoneToBridge::PlanResponse(_) => "plan-response",
@@ -148,7 +149,7 @@ fn p2b_type(m: &PhoneToBridge) -> &'static str {
         PhoneToBridge::WebBrowserSignOut(_) => "web-browser-sign-out",
     }
 }
-const P2B_TYPES: usize = 45;
+const P2B_TYPES: usize = 46;
 
 /// Every bridge→phone message type, by wire name (see [`p2b_type`]).
 fn b2p_type(m: &BridgeToPhone) -> &'static str {

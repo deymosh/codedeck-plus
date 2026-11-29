@@ -32,6 +32,7 @@ pub fn browser_may_send(msg: &PhoneToBridge) -> bool {
         PhoneToBridge::UploadFile(UploadFileMsg::Chunk(_)) => true,
         PhoneToBridge::UploadFile(UploadFileMsg::Blossom(_)) => false,
         PhoneToBridge::Input(_)
+        | PhoneToBridge::QueuedAction(_)
         | PhoneToBridge::PermissionResponse(_)
         | PhoneToBridge::QuestionResponse(_)
         | PhoneToBridge::PlanResponse(_)

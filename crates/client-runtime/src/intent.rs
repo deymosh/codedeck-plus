@@ -618,6 +618,7 @@ pub fn apply(
                     session_id,
                     text,
                     input_id: Some(input_id),
+                    queue: false,
                 }),
             });
         }
@@ -633,6 +634,7 @@ pub fn apply(
                         session_id: item.session_id,
                         text: item.text,
                         input_id: Some(item.id),
+                        queue: false,
                     }),
                 });
             }

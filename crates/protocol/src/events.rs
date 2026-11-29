@@ -187,8 +187,9 @@ pub struct InputFailedMsg {
     pub reason: InputFailedReason,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_id: Option<String>,
-    /// For a person to read, with `file`: what went wrong. Never a secret
-    /// (no key, no file content).
+    /// For a person to read: what went wrong with a `file`, or why a
+    /// queued message was refused (`error`). Never a secret (no key, no
+    /// file content).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
 }

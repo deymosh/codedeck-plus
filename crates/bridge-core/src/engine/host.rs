@@ -655,6 +655,7 @@ impl Engine {
                 // The agent may repeat the state it is in; only a change is
                 // worth a new session list.
                 let now = self.now_iso();
+                let mut ended = false;
                 if let Some(run) = self.run_mut(session_id) {
                     // A part not completed by the turn's end never will be.
                     if state == TurnState::Idle {
@@ -665,13 +666,17 @@ impl Engine {
                         // again: the restart budget is for one crash loop, not
                         // for the session's whole life, so a session that runs
                         // a turn normally after a restart earns it back.
-                        if state == TurnState::Idle && run.turn == TurnState::Running {
+                        ended = state == TurnState::Idle && run.turn == TurnState::Running;
+                        if ended {
                             run.restarts = 0;
                         }
                         run.turn = state;
                         run.turn_started = (state == TurnState::Running).then_some(now);
                         self.list_dirty = true;
                     }
+                }
+                if ended {
+                    self.release_queued(session_id);
                 }
             }
             SessionEvent::Ended { error, resume_lost } => {
@@ -887,6 +892,8 @@ impl Engine {
         // budget back without one.
         run.turn = TurnState::Idle;
         run.turn_started = None;
+        // Nor did it end the way anything queued behind it was waiting for.
+        run.queue_held = true;
         // The interrupted turn's parts will never be completed: kept, a
         // client that starts watching would be caught up on a row nothing
         // ends.
@@ -986,6 +993,8 @@ impl Engine {
         let now = self.now_iso();
         let Some(session) = self.sessions.get_mut(session_id) else { return false };
         let Some(run) = session.run.as_mut() else { return false };
+        // The user is driving the session again: what they queued may follow.
+        run.queue_held = false;
         let typed = text.clone();
         let mut text = text;
         let title = title_from(&text);
@@ -1023,8 +1032,10 @@ impl Engine {
     }
 
     pub(super) fn interrupt(&mut self, session_id: &str) {
-        let Some(run) = self.run_ref(session_id) else { return };
+        let Some(run) = self.run_mut(session_id) else { return };
         log::info!("[Engine] Interrupting session {session_id}");
+        // A stop ends the work; what was queued behind it waits for the user.
+        run.queue_held = true;
         if run.started {
             self.call(HostCall::Interrupt, BridgeMessage::Interrupt { session_id: session_id.to_string() });
         }
@@ -1143,6 +1154,9 @@ impl Engine {
         let entry = self.entry(EntryBody::Resolved { request_id: request_id.to_string(), summary: summary.to_string() });
         self.append(session_id, vec![entry]);
         self.list_dirty = true;
+        // An agent that went idle with a card still open held the queue back
+        // on that card alone: answered, the next message may go.
+        self.release_queued(session_id);
     }
 
     /// Cancel every card of a session, oldest first.

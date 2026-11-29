@@ -34,6 +34,7 @@ fn info(id: &str, state: Option<SessionState>, seq_high: Option<u64>) -> RemoteS
         seq_high,
         provider_id: None,
         provider_label: None,
+        queued: Vec::new(),
         turn_started_at: None,
     }
 }
