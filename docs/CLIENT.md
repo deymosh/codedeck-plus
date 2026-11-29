@@ -285,6 +285,14 @@ background task and an unreadable timestamp have none. The Android row
 shows the group's time after its summary only while both fit, and nothing
 under a second — steps an agent replays from its history share one moment.
 
+Scrolled away from the bottom, the transcript shows two pills: **↓ Latest**
+(or the count of entries that arrived meanwhile) and **Prompts**, a sheet of
+every prompt the user sent, oldest first, opened on the one being read; a tap
+puts that prompt at the top of the list. The pills are absent at the bottom,
+where the list follows new output, so they take no room there. The
+navigator is the phone's own: it works from the rows already on screen and
+sends nothing.
+
 ### Agent styles
 
 The core caches agents' styles by hash (`stores::agent_styles`, persisted
