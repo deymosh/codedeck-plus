@@ -3,6 +3,7 @@ package com.codedeck.plus.ui.transcript
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -188,6 +189,27 @@ class TranscriptRowsParityTest {
     fun activity_sheet() {
         paparazzi.snapshot {
             Sheet { ActivitySheetContent(DesignFixtures.activity(), live = false, canStop = true, onOpenAgent = {}, onStopTask = {}, onClose = {}) }
+        }
+    }
+
+    /** The prompts sheet opened from the fourth prompt: the list starts one
+     *  above it, a long prompt ends in an ellipsis. */
+    @Test
+    fun prompts_sheet() {
+        val prompts = listOf(
+            "Why does the relay drop the AUTH challenge after a reconnect?",
+            "Add a test for it first, then fix it",
+            "Run the whole check",
+            "The Windows job failed on the socket test: it binds a fixed port that another test also uses, so pick a free one each time and read it back from the listener instead",
+            "Good. Now write the commit message",
+            "Push it",
+        ).mapIndexed { i, text -> PromptMark(key = "e$i", text = text, item = i * 3) }
+        paparazzi.snapshot {
+            Sheet {
+                Column(Modifier.height(520.dp)) {
+                    PromptsSheetContent(prompts, current = 3, onJump = {}, onClose = {})
+                }
+            }
         }
     }
 

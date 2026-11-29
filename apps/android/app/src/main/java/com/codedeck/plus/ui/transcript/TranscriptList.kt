@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -21,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -28,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
+import kotlinx.coroutines.launch
 import com.codedeck.plus.core.LiveReply
 import com.codedeck.plus.ui.theme.Tokens
 import com.codedeck.plus.ui.transcript.rows.ActivityBar
@@ -114,6 +117,25 @@ fun TranscriptList(
  *  [ToolGroupSheet]'s `openAt`) if not its own first page, and whether it
  *  was opened from the activity sheet, which Back then returns to. */
 private data class OpenGroup(val seq: Long, val at: List<Long>? = null, val fromActivity: Boolean = false)
+
+/** The prompts sheet is open, on the prompt the reader was in (its key). */
+private data class PromptsOpen(val current: String?)
+
+/** A small control floating over the foot of the transcript. */
+@Composable
+private fun Pill(text: String, onClick: () -> Unit) {
+    Text(
+        text,
+        color = Tokens.Text,
+        fontSize = Tokens.TextSm,
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(Tokens.RadiusPill))
+            .background(Tokens.SurfaceRaised)
+            .clickable(onClick = onClick)
+            .padding(horizontal = Tokens.Space4, vertical = Tokens.Space2),
+    )
+}
 
 @Composable
 private fun TranscriptListContent(
@@ -202,6 +224,16 @@ private fun TranscriptListContent(
     // viewport.
     val listState = remember { LazyListState(firstVisibleItemIndex = itemCount - 1) }
     val pin = rememberTranscriptPin(listState, itemCount)
+    val scope = rememberCoroutineScope()
+    val prompts = remember(rows, showSyncGap, running, visibleOutbox) {
+        promptsOf(
+            rows,
+            itemsBefore = if (showSyncGap) 1 else 0,
+            outbox = visibleOutbox.map { it.id to it.text },
+            itemsBetween = if (running) 1 else 0,
+        )
+    }
+    var promptsOpen by remember(sessionId) { mutableStateOf<PromptsOpen?>(null) }
 
     // A reply being typed out grows the list without adding a row, and its
     // markdown is laid out a moment after each step, so no new-entry signal
@@ -309,23 +341,41 @@ private fun TranscriptListContent(
                     onDismiss = { activityOpen = false },
                 )
             }
+            // Away from the bottom: the way back to it, and to any prompt —
+            // only then, as reading back is when one is looked for.
             if (!pin.pinned) {
-                Column(
-                    Modifier
-                        .minimumInteractiveComponentSize()
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = Tokens.Space3)
-                        .clip(RoundedCornerShape(Tokens.RadiusPill))
-                        .background(Tokens.SurfaceRaised)
-                        .clickable(onClick = pin.jumpToBottom)
-                        .padding(horizontal = Tokens.Space4, vertical = Tokens.Space2),
+                Row(
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = Tokens.Space3),
+                    horizontalArrangement = Arrangement.spacedBy(Tokens.Space2),
                 ) {
-                    Text(
-                        "↓" + if (pin.missedEntries > 0) " ${pin.missedEntries} new" else " Latest",
-                        color = Tokens.Text,
-                        fontSize = Tokens.TextSm,
-                    )
+                    if (prompts.isNotEmpty()) {
+                        Pill("Prompts") {
+                            // Read here, not in composition: the list's
+                            // position changes every frame of a scroll.
+                            promptsOpen = PromptsOpen(currentPrompt(prompts, listState.firstVisibleItemIndex)?.let { prompts[it].key })
+                        }
+                    }
+                    Pill("↓" + if (pin.missedEntries > 0) " ${pin.missedEntries} new" else " Latest", pin.jumpToBottom)
                 }
+            }
+            promptsOpen?.let { open ->
+                PromptsSheet(
+                    prompts,
+                    // By key: the prompts may be read again while it is open.
+                    prompts.indexOfFirst { it.key == open.current }.takeIf { it >= 0 },
+                    onJump = { prompt ->
+                        promptsOpen = null
+                        // At once: an eased scroll across a long session
+                        // would take its time, and the sheet hides the jump.
+                        scope.launch {
+                            listState.scrollToItem(prompt.item)
+                            // A jump that ends at the bottom follows new
+                            // output again, as reaching it by hand does.
+                            if (!listState.canScrollForward) pin.jumpToBottom()
+                        }
+                    },
+                    onDismiss = { promptsOpen = null },
+                )
             }
         }
         if (activity != null && activity.ongoing()) {
@@ -335,7 +385,7 @@ private fun TranscriptListContent(
 }
 
 /** One item of the transcript list: an entry, or one block of a long message. */
-private sealed interface ListRow {
+internal sealed interface ListRow {
     val entry: DisplayEntry
     val key: String
     val contentType: Any
@@ -354,7 +404,7 @@ private sealed interface ListRow {
     }
 }
 
-private fun listRowsOf(entries: List<DisplayEntry>): List<ListRow> = buildList {
+internal fun listRowsOf(entries: List<DisplayEntry>): List<ListRow> = buildList {
     for (entry in entries) {
         val blocks = when (entry) {
             is DisplayEntry.AgentMessage -> entry.blocks
