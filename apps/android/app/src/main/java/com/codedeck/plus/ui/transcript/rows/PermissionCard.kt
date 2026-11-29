@@ -42,7 +42,8 @@ internal fun permissionOptionColor(option: PermissionOption, options: List<Permi
 
 /**
  * Permission card — one chip per option the agent offered; a resolved card
- * shows the outcome inline.
+ * shows the outcome inline. While the session's approval dock holds this
+ * request ([docked]) the card says so instead: one place answers it.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -52,6 +53,7 @@ fun PermissionCard(
     sessionId: String,
     responded: Boolean,
     actions: CardActions,
+    docked: Boolean = false,
 ) {
     val description = item.description?.takeIf { it.isNotBlank() }
     val originNote = if (item.isSubAgent) {
@@ -82,6 +84,10 @@ fun PermissionCard(
             Text(description, color = Tokens.TextMuted, fontSize = Tokens.TextSm)
         }
         AskedBecause(item.reason, item.hook, item.hookPlugin)
+        if (docked) {
+            AnswerBelow()
+            return@Column
+        }
         FlowRow(
             Modifier.fillMaxWidth().padding(top = Tokens.Space2),
             horizontalArrangement = Arrangement.spacedBy(Tokens.Space2),
@@ -100,6 +106,18 @@ fun PermissionCard(
             }
         }
     }
+}
+
+/** A waiting card's stand-in for its choices while the approval dock under
+ *  the transcript holds them. */
+@Composable
+internal fun AnswerBelow() {
+    Text(
+        "Answer below ↓",
+        color = Tokens.TextMuted,
+        fontSize = Tokens.TextXs,
+        modifier = Modifier.padding(top = Tokens.Space2),
+    )
 }
 
 /** Who asked, when a hook did: the plugin it comes from when that is known.
