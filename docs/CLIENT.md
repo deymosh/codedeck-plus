@@ -274,6 +274,17 @@ and hides it as soon as an entry naming its `part` is in the list, so the
 row and its entry never show together and nothing moves when one replaces
 the other.
 
+Tool steps carry their time (`presentation::timing`), computed from the
+timestamps every entry already has: a call from its entry to its result's,
+a tool group from its first step to its last result, each less the time a
+card (permission, plan, question) waited on the user until its `resolved`
+entry. No entry ties a card to its call, so a wait counts against a call
+only when the call holds it whole, and against a group only while none of
+its calls was running. A call still running, a group holding one, a call that started a
+background task and an unreadable timestamp have none. The Android row
+shows the group's time after its summary only while both fit, and nothing
+under a second — steps an agent replays from its history share one moment.
+
 ### Agent styles
 
 The core caches agents' styles by hash (`stores::agent_styles`, persisted

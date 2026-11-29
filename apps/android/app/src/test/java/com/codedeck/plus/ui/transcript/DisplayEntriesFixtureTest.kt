@@ -60,6 +60,9 @@ class DisplayEntriesFixtureTest {
         val test = work.steps[1] as ToolStep.Call
         assertEquals("cargo test -p core \\\n  -- reconnect", test.input)
         assertTrue(test.failed)
+        // Times: each call's, and the group's from its first step to its last.
+        assertEquals(listOf(4_600L, 26_700L), listOf(edit.durationMs, test.durationMs))
+        assertEquals(32_500L, work.durationMs)
 
         val diff = entries[7] as DisplayEntry.Diff
         assertEquals("Cargo.lock", diff.path)
