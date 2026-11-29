@@ -884,9 +884,11 @@ function drawTranscript() {
     if (e.entryType === "tool_result") results.set(e.callId, e);
     if (e.entryType === "diff" && e.callId) diffs.set(e.callId, e);
   }
+  // How long each call took (steps.js).
+  const times = stepTimes(entries);
   const rows = [];
   for (const e of entries) {
-    const row = entryRow(e, { resolved, results, diffs, session: selected });
+    const row = entryRow(e, { resolved, results, diffs, times, session: selected });
     if (row) rows.push(e.subagent ? el("div", { class: "sub" }, el("span", { class: "sub-label" }, e.subagent.label || "sub-agent"), row) : row);
   }
   $("entries").replaceChildren(...rows);
@@ -955,8 +957,10 @@ function entryRow(e, ctx) {
       const result = ctx.results.get(e.callId);
       const diff = ctx.diffs.get(e.callId);
       const tone = result ? (result.isError ? "bad" : "ok") : "busy";
+      const took = durationLabel(ctx.times.get(e.callId));
       return el("details", { class: "tool" },
-        el("summary", {}, el("span", { class: `state ${tone}` }, KIND_WORDS[e.kind] || e.toolName), " ", el("span", { class: "tool-title" }, e.title || e.toolName)),
+        el("summary", {}, el("span", { class: `state ${tone}` }, KIND_WORDS[e.kind] || e.toolName), " ", el("span", { class: "tool-title" }, e.title || e.toolName),
+          took ? el("span", { class: "tool-time" }, took) : null),
         e.input ? el("pre", { class: "tool-io" }, e.input) : null,
         diff ? diffView(diff) : null,
         result?.text ? el("pre", { class: `tool-io${result.isError ? " error" : ""}` }, result.text) : null);

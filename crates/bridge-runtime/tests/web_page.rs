@@ -12,6 +12,9 @@
 //! page's address, and has the phone approve every code written to `<file>`
 //! for `CODEDECK_WEB_HOLD_SECS` (default 300), so a real browser can be
 //! pointed at the page.
+//!
+//! `the_page_times_tool_calls_as_the_phone_does` runs the page's own script
+//! tests (`web/steps.test.mjs`) under `node --test`.
 
 mod support;
 
@@ -333,6 +336,20 @@ async fn a_browser_signed_in_by_the_phone_drives_a_session_over_its_signed_strea
             let _ = stop.send(());
         })
         .await;
+}
+
+#[test]
+#[ignore = "needs node"]
+fn the_page_times_tool_calls_as_the_phone_does() {
+    let tests = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("web/steps.test.mjs");
+    let out = std::process::Command::new("node").arg("--test").arg(&tests).output().expect("node runs");
+    assert!(
+        out.status.success(),
+        "{}
+{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 #[tokio::test(flavor = "current_thread")]
