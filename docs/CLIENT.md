@@ -293,6 +293,25 @@ where the list follows new output, so they take no room there. The
 navigator is the phone's own: it works from the rows already on screen and
 sends nothing.
 
+While a session waits on the user, the **approval dock** takes the
+composer's place (`ui/session/ApprovalDock.kt`): the card it waits on, with
+what it is about and every choice, while the card in the transcript shows
+what it asks and "Answer below". A permission's one-time choices sit on the
+right, Allow the primary; its standing ones ("always") sit apart on the
+left, quiet, so a slip never grants a rule. A question and a plan answer
+through their cards' own controls. Allow takes Send's place, so a tap in
+the first half second after a card docks does nothing: a thumb already on
+its way to Send never grants a command. The dock grows to under half the window
+and scrolls inside past that. Which card docks: the core's pending
+permission always — one inside a sub-agent's steps is out of sight, and an
+unseen card deadlocks the session; a question only while the session waits
+on one, at the newest ask's next unanswered question; a plan only while it
+waits on an approval; the later of two open cards. "Write instead" (not on
+a question, whose composer already sends its words as the answer) hands the
+place back to the composer for that one card, with a line over it that
+brings the dock back; the next card docks on its own. Nothing is sent to
+choose a card: it comes from the entries the phone already has.
+
 ### Agent styles
 
 The core caches agents' styles by hash (`stores::agent_styles`, persisted
