@@ -221,6 +221,14 @@ in the CSP. The browser needs none of the Nostr parts, and a renderer of the
 wire's entry types is small, so the page keeps its own; the corpora and
 `PROTOCOL.md` are what it follows.
 
+A tool call's row ends with how long it took, by the phone's rules
+(`presentation::timing`, see `CLIENT.md`): from the call's entry to its
+result's, less the time a card it holds whole waited on the user, nothing
+under a second, none for a call still running or one that started a
+background task. The page lists every call rather than folding them into
+groups, so it has no group times. That logic is in `web/steps.js`, a script
+with no DOM of its own, loaded before `app.js`, so `node --test` can check it.
+
 ## Cost
 
 - No relay traffic, no NIP-44 and no event signing for a browser's copies: a
@@ -251,7 +259,9 @@ wire's entry types is small, so the page keeps its own; the corpora and
   such a bridge for a real browser: with `CODEDECK_WEB_HOLD=<file>` (and
   `CODEDECK_WEB_HOLD_PORT`, `CODEDECK_WEB_HOLD_SECS`) the phone approves
   every code written to `<file>`, so headless Chrome — or a person — can
-  drive the page.
+  drive the page. `the_page_times_tool_calls_as_the_phone_does` runs
+  `web/steps.test.mjs` under `node --test`: the step times against the cases
+  the phone's timing tests pin.
 
 Later, optionally: signing as the real identity through a NIP-07 browser
 extension, for users who have one; a real certificate through Tailscale,
