@@ -100,6 +100,7 @@ const AGENT_MAX_CHARS: usize = 120;
 
 const INDEX_HTML: &str = include_str!("../web/index.html");
 const APP_JS: &str = include_str!("../web/app.js");
+const STEPS_JS: &str = include_str!("../web/steps.js");
 const APP_CSS: &str = include_str!("../web/app.css");
 const FAVICON_PNG: &[u8] = include_bytes!("../web/favicon.png");
 
@@ -1219,6 +1220,7 @@ fn route(request: &Request, peer: IpAddr, web: &Web) -> Response {
     match (request.method.as_str(), request.path.as_str()) {
         ("GET", "/") => Response::new(200, "text/html; charset=utf-8", INDEX_HTML),
         ("GET", "/app.js") => Response::new(200, "text/javascript; charset=utf-8", APP_JS),
+        ("GET", "/steps.js") => Response::new(200, "text/javascript; charset=utf-8", STEPS_JS),
         ("GET", "/app.css") => Response::new(200, "text/css; charset=utf-8", APP_CSS),
         ("GET", "/favicon.png") => Response::new(200, "image/png", FAVICON_PNG),
         ("GET", "/api/me") => Response::json(200, me_json(browser.as_ref().map(|(_, b)| b), &web.machine_npub, now)),
@@ -1252,7 +1254,7 @@ fn route(request: &Request, peer: IpAddr, web: &Web) -> Response {
             response.set_cookie = Some(session_cookie("", 0));
             response
         }
-        (_, "/" | "/app.js" | "/app.css" | "/favicon.png" | "/api/me" | "/api/sign-in" | "/api/sign-in/qr.svg" | "/api/sign-out") => Response::error(405),
+        (_, "/" | "/app.js" | "/steps.js" | "/app.css" | "/favicon.png" | "/api/me" | "/api/sign-in" | "/api/sign-in/qr.svg" | "/api/sign-out") => Response::error(405),
         _ => Response::error(404),
     }
 }

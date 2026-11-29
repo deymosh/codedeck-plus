@@ -152,6 +152,7 @@ main.wide { max-width: 1400px; }
 .tool { border: 1px solid var(--line); border-radius: 10px; padding: 7px 12px; }
 .tool summary { cursor: pointer; display: flex; gap: 8px; align-items: center; min-width: 0; }
 .tool-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); }
+.tool-time { margin-left: auto; flex-shrink: 0; padding-left: 4px; font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; }
 .tool-io, .diff { font-family: ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace; font-size: 12.5px; background: var(--bg); border-radius: 8px; padding: 8px 10px; margin: 8px 0 2px; max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .tool-io.error { color: var(--bad); }
 .diff-path { color: var(--dim); margin-bottom: 4px; }
