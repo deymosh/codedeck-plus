@@ -141,6 +141,7 @@ describe('QwenDriver.info', () => {
       providers: false,
       providerModels: true,
       interrupt: true,
+      steer: true,
       commands: true,
       plugins: true,
       mcp: true,

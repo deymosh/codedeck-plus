@@ -91,6 +91,7 @@ describe('PiDriver.info', () => {
       usage: false,
       providers: true,
       interrupt: true,
+      steer: true,
       commands: true,
       accounts: true,
       plugins: true,

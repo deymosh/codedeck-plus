@@ -556,6 +556,8 @@ export class OpenCodeDriver implements Driver {
         providers: false,
         providerModels: this.manages,
         interrupt: true,
+        // OpenCode's prompt delivery defaults to `steer`: the next safe step boundary.
+        steer: true,
         commands: true,
         plugins: true,
         mcp: true,

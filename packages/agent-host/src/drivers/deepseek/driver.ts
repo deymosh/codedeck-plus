@@ -685,6 +685,8 @@ export class DeepSeekDriver implements Driver {
         usage: false,
         providers: true,
         interrupt: true,
+        // The harness's own steering takes it into the running turn (see `steer`).
+        steer: true,
         // Through the plugin this driver installs into the profile
         // (plugin.ts): the harness's command registry is reachable from
         // inside its process, never over ACP.
