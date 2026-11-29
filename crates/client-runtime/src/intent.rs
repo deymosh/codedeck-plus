@@ -19,7 +19,7 @@ use client_core::stores::terminals::{InputStep, InputTransport};
 use client_core::stores::ui::{UiEffect, UndoToast};
 use protocol::commands::{
     AccountActionMsg, AccountsRequestMsg, AgentActionMsg, BareMsg, CreateFolderMsg, CreateSessionMsg, InputMsg, McpActionMsg, McpRequestMsg, ModelsRequestMsg, PermissionResponseMsg, PermissionRulesRemoveMsg, PermissionRulesRequestMsg, PersonasRequestMsg,
-    PhoneToBridge, PlanResponseMsg, PluginActionMsg, PluginsRequestMsg, ProviderProfileWrite, QuestionAnswer,
+    PhoneToBridge, PlanResponseMsg, QueuedAction, QueuedActionMsg, PluginActionMsg, PluginsRequestMsg, ProviderProfileWrite, QuestionAnswer,
     QuestionResponseMsg, SessionIdMsg, SessionMcpToggleMsg, SetCredentialsMsg, SetOptionMsg, SetProviderProfileMsg,
     StopTaskMsg, TerminalIdMsg, TerminalResizeMsg, WebBrowserSignOutMsg, WebSignInMsg,
 };
@@ -168,6 +168,9 @@ pub enum Intent {
         session_id: String,
         text: String,
         input_id: String,
+        /// Hold it until the running turn ends (`input`'s `queue`).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        queue: bool,
     },
     /// Re-send a `Failed` outbox item (same id + text, `attempts` bumped).
     RetryOutboxItem {
@@ -286,6 +289,13 @@ pub enum Intent {
     Interrupt {
         machine: String,
         session_id: String,
+    },
+    /// Send now, or remove, a message the bridge holds for the session.
+    QueuedAction {
+        machine: String,
+        session_id: String,
+        input_id: String,
+        action: QueuedAction,
     },
     /// Stop one of the session's background tasks.
     StopTask {
@@ -597,9 +607,11 @@ pub fn apply(
             session_id,
             text,
             input_id,
+            queue,
         } => {
-            let item =
+            let mut item =
                 OutboxState::new_input(&input_id, &machine, &session_id, &text, ctx.now);
+            item.queued = queue;
             stores.outbox.begin_publish(item);
             r.persist(StoreId::Outbox);
             // Replying to a session means the user saw it — clear its dot; and
@@ -618,7 +630,7 @@ pub fn apply(
                     session_id,
                     text,
                     input_id: Some(input_id),
-                    queue: false,
+                    queue,
                 }),
             });
         }
@@ -634,7 +646,7 @@ pub fn apply(
                         session_id: item.session_id,
                         text: item.text,
                         input_id: Some(item.id),
-                        queue: false,
+                        queue: item.queued,
                     }),
                 });
             }
@@ -820,6 +832,19 @@ pub fn apply(
             &machine,
             PhoneToBridge::Interrupt(SessionIdMsg {
                 session_id,
+            }),
+        ),
+        Intent::QueuedAction {
+            machine,
+            session_id,
+            input_id,
+            action,
+        } => r.send(
+            &machine,
+            PhoneToBridge::QueuedAction(QueuedActionMsg {
+                session_id,
+                input_id,
+                action,
             }),
         ),
         Intent::StopTask {

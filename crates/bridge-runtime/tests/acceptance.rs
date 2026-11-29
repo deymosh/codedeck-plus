@@ -363,7 +363,7 @@ async fn an_opencode_session_answers_and_resumes_across_a_restart() {
                 let machine = machine.clone();
                 let session = session.clone();
                 async move {
-                    core.dispatch(Intent::SendInput { machine, session_id: session, text: text.into(), input_id: id.into() }).await;
+                    core.dispatch(Intent::SendInput { machine, session_id: session, text: text.into(), input_id: id.into(), queue: false }).await;
                 }
             };
             say("Reply with the single word PINEAPPLE and nothing else.", "in-1").await;

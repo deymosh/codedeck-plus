@@ -111,6 +111,20 @@ pub struct UniffiSessionSummary {
     /// `UniffiIntent::RequestPersonas`, absent until the bridge answers.
     #[uniffi(default = None)]
     pub personas: Option<UniffiPersonaList>,
+    /// Messages the bridge holds for the session's next turns, in the order
+    /// they will go (see `RemoteSessionInfo::queued`).
+    #[uniffi(default = [])]
+    pub queued: Vec<UniffiQueuedInput>,
+}
+
+/// One message the bridge holds for a session.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct UniffiQueuedInput {
+    /// The `inputId` it was sent with — what `SendQueuedNow` and
+    /// `RemoveQueued` name.
+    pub id: String,
+    /// The start of its text, cut with `…`.
+    pub preview: String,
 }
 
 /// One of an agent's own configurations a session runs as
@@ -427,6 +441,10 @@ pub struct UniffiAgent {
     /// The agent's provider profiles add models to its own list.
     pub supports_provider_models: bool,
     pub supports_interrupt: bool,
+    /// A message sent mid-turn reaches that turn; without it the only way
+    /// to send one is to queue it behind the turn.
+    #[uniffi(default = false)]
+    pub supports_steer: bool,
     pub supports_commands: bool,
     pub supports_plugins: bool,
     pub supports_mcp: bool,
@@ -586,6 +604,7 @@ fn to_uniffi_agent(a: &AgentDescriptor, action: Option<&AgentActionState>, style
         supports_providers: a.supports.providers,
         supports_provider_models: a.supports.provider_models,
         supports_interrupt: a.supports.interrupt,
+        supports_steer: a.supports.steer,
         supports_commands: a.supports.commands,
         supports_plugins: a.supports.plugins,
         supports_mcp: a.supports.mcp,
@@ -1108,6 +1127,11 @@ pub fn build_uniffi_machines_view(v: &MachinesView) -> UniffiMachinesView {
                             }),
                             mcp: s.mcp.as_ref().map(to_uniffi_session_mcp),
                             personas: s.personas.as_ref().map(to_uniffi_personas),
+                            queued: info
+                                .queued
+                                .iter()
+                                .map(|q| UniffiQueuedInput { id: q.id.clone(), preview: q.preview.clone() })
+                                .collect(),
                         }
                     })
                     .collect(),
@@ -1208,6 +1232,10 @@ pub struct UniffiOutboxItem {
     pub created_at: u64,
     pub error: Option<String>,
     pub attempts: u32,
+    /// Sent with `queue`: once `confirmed`, the session's `queued` shows it
+    /// until it goes, not the transcript.
+    #[uniffi(default = false)]
+    pub queued: bool,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -1229,6 +1257,7 @@ pub fn build_uniffi_outbox_view(v: &OutboxView) -> UniffiOutboxView {
                 created_at: i.created_at,
                 error: i.error.clone(),
                 attempts: i.attempts,
+                queued: i.queued,
             })
             .collect(),
     }
