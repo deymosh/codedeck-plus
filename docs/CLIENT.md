@@ -312,6 +312,21 @@ place back to the composer for that one card, with a line over it that
 brings the dock back; the next card docks on its own. Nothing is sent to
 choose a card: it comes from the entries the phone already has.
 
+**Steer or queue.** While a turn runs and something is typed, Send reaches
+that turn (the agent reads it at its next step) and a quiet **Queue** beside
+it holds the message on the bridge until the turn ends
+([`PROTOCOL.md`](PROTOCOL.md#input)). For an agent without `supports.steer`,
+Send queues by itself: that agent would only read the message after the
+turn anyway, and queued the user can see it and take it back. What the
+bridge holds shows right above the controls (`ui/session/QueuedStrip.kt`),
+each message's start with send-now and remove — "Queued" while a turn will
+release them, "Held" when none runs (a stop or a restart left them, and
+they go after the user's next message). The strip reads the session's
+listing; nothing is asked for it. A queued send keeps its outbox item, and
+a retry is queued again; once acknowledged the item leaves the
+transcript's foot, where its entry appears only when it goes. The web page
+does the same (`app.js`, `drawQueued`).
+
 ### Agent styles
 
 The core caches agents' styles by hash (`stores::agent_styles`, persisted
