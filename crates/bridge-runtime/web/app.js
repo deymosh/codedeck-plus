@@ -408,7 +408,7 @@ function onMessage(msg) {
       return;
     case "input-failed":
       if (fileAnswered(msg.inputId, msg)) return;
-      notify(msg.reason === "no-session" ? "The bridge knows no such session." : "The session is not running.");
+      notify(msg.detail || (msg.reason === "no-session" ? "The bridge knows no such session." : "The session is not running."));
       return;
     case "option-confirmed": {
       const s = (heartbeat?.sessions || []).find((x) => x.id === msg.sessionId);
@@ -621,6 +621,40 @@ function renderSessionHead() {
   mode.replaceChildren(...modes.map((m) => el("option", { value: m.id, selected: m.id === (session.mode || agent.defaultMode) }, m.label)));
   const busy = session.state && session.state !== "idle" && session.state !== "offline";
   $("interrupt").hidden = !busy || agent?.supports?.interrupt === false;
+  // A turn the next message would meet: Send reaches it (an agent that takes
+  // messages mid-turn), Queue holds the message until it ends. An agent that
+  // cannot take it reads it only after the turn anyway, so Send queues it.
+  turnBusy = session.state === "running" || session.state === "waiting_permission";
+  // Unknown until the catalog arrives: a send then goes as it always did.
+  canSteer = !agent || agent.supports?.steer === true;
+  drawQueueButton();
+  drawQueued(session);
+}
+
+/** Queue beside Send: while a turn the message would meet runs, for an agent
+ *  that takes messages mid-turn — and not with a file attached, which goes
+ *  now with its words. */
+function drawQueueButton() {
+  $("queue").hidden = !(turnBusy && canSteer) || !!attached;
+}
+
+let turnBusy = false;
+let canSteer = false;
+
+/** What the bridge holds for the session's next turns: each message's start,
+ *  with Send now and Remove. "Queued" while a turn will release them; "Held"
+ *  when none runs (a stop or a restart left them for the user). */
+function drawQueued(session) {
+  const queued = session.queued || [];
+  $("queued").hidden = queued.length === 0;
+  const act = (inputId, action) => link.command({ type: "queued-action", sessionId: session.id, inputId, action });
+  $("queued").replaceChildren(
+    el("div", { class: "queued-head" }, turnBusy ? "Queued · next after this turn" : "Held · goes after your next message"),
+    ...queued.map((q) => el("div", { class: "queued-row" },
+      el("span", { class: "queued-text", title: q.preview }, q.preview.replace(/\n/g, " ")),
+      button("Send now", () => act(q.id, "send-now"), "quiet"),
+      button("Remove", () => act(q.id, "remove"), "quiet"))),
+  );
 }
 
 $("session-mode").addEventListener("change", async () => {
@@ -634,20 +668,28 @@ $("close-session").addEventListener("click", async () => {
   location.hash = "#sessions";
 });
 
-$("composer").addEventListener("submit", async (event) => {
+$("composer").addEventListener("submit", (event) => {
   event.preventDefault();
+  sendTyped(turnBusy && !canSteer);
+});
+$("queue").addEventListener("click", () => sendTyped(true));
+
+/** Send what is typed; `queue` holds it until the running turn ends. */
+async function sendTyped(queue) {
   if (sending || !selected) return;
   const text = $("input").value;
   if (attached) return sendFile(selected, attached, text);
   if (!text.trim()) return;
   const inputId = crypto.randomUUID();
   $("input").value = "";
-  const answer = await link.command({ type: "input", sessionId: selected, text, inputId });
+  const msg = { type: "input", sessionId: selected, text, inputId };
+  if (queue) msg.queue = true;
+  const answer = await link.command(msg);
   if (!answer.accepted) {
     $("input").value = text;
     notify(answer.message || "It did not reach the bridge.");
   }
-});
+}
 
 // --- a file for the agent ---------------------------------------------------
 //
@@ -687,6 +729,7 @@ function attach(file) {
 /** `progress`: a percentage while the pieces go up, "answer" once they are all sent. */
 function drawAttachment(progress) {
   $("attachment").hidden = !attached;
+  drawQueueButton();
   $("attach").disabled = sending;
   $("send").disabled = sending;
   $("attachment-remove").hidden = sending;

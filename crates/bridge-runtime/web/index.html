@@ -91,6 +91,7 @@
           <span id="dock-return-label"></span>
           <button class="quiet small-btn" type="button" id="dock-show">Answer</button>
         </div>
+        <div class="queued" id="queued" hidden></div>
         <form class="composer" id="composer" autocomplete="off">
           <div class="attachment" id="attachment" hidden>
             <span class="attachment-name" id="attachment-name"></span>
@@ -101,6 +102,7 @@
             <input type="file" id="file" hidden>
             <button class="quiet" type="button" id="attach" title="Attach a file (or paste or drop one here)">Attach</button>
             <textarea id="input" rows="2" placeholder="Message the agent (Enter sends, Shift+Enter for a new line)"></textarea>
+            <button class="quiet" type="button" id="queue" title="Send it once the running turn ends" hidden>Queue</button>
             <button class="primary" type="submit" id="send">Send</button>
           </div>
         </form>

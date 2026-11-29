@@ -200,6 +200,15 @@ button.small-btn { padding: 6px 14px; margin-top: 0; font-size: 14px; }
 .dock-once { margin-left: auto; }
 .dock-return { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 14px; border-top: 1px solid var(--line); background: rgba(229, 180, 84, 0.12); }
 
+/* Messages the bridge holds for the session's next turns, above the composer. */
+/* While the dock holds the foot, the queue waits out of sight, as the composer does. */
+.dock:not([hidden]) ~ .queued { display: none; }
+.queued { display: flex; flex-direction: column; gap: 2px; padding: 8px 14px; border-top: 1px solid var(--line); background: var(--raised); }
+.queued-head { font-size: 12px; font-weight: 600; color: var(--dim); }
+.queued-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.queued-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queued-row button { padding: 2px 10px; font-size: 13px; }
+
 .toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--raised); border: 1px solid var(--line); border-radius: 12px; padding: 10px 16px; max-width: min(560px, calc(100vw - 32px)); }
 
 @media (max-width: 800px) {
@@ -212,5 +221,9 @@ button.small-btn { padding: 6px 14px; margin-top: 0; font-size: 14px; }
   .bar { padding: 12px 16px; }
   .session-view { height: calc(100vh - 120px); }
   .msg.from-user { max-width: 92%; }
+  /* The message gets the whole width; Attach, Queue and Send go under it. */
+  .composer-row { flex-wrap: wrap; }
+  .composer-row textarea { flex-basis: 100%; order: -1; }
+  .composer-row #send { margin-left: auto; }
 }
 
