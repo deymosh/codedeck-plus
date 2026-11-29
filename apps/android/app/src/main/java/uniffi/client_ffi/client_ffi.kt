@@ -4651,6 +4651,12 @@ data class UniffiAgent (
     , 
     var `supportsInterrupt`: kotlin.Boolean
     , 
+    /**
+     * A message sent mid-turn reaches that turn; without it the only way
+     * to send one is to queue it behind the turn.
+     */
+    var `supportsSteer`: kotlin.Boolean = false 
+    , 
     var `supportsCommands`: kotlin.Boolean
     , 
     var `supportsPlugins`: kotlin.Boolean
@@ -4755,6 +4761,7 @@ public object FfiConverterTypeUniffiAgent: FfiConverterRustBuffer<UniffiAgent> {
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
             FfiConverterSequenceTypeUniffiCredentialStatus.read(buf),
             FfiConverterString.read(buf),
             FfiConverterBoolean.read(buf),
@@ -4779,6 +4786,7 @@ public object FfiConverterTypeUniffiAgent: FfiConverterRustBuffer<UniffiAgent> {
             FfiConverterBoolean.allocationSize(value.`supportsProviders`) +
             FfiConverterBoolean.allocationSize(value.`supportsProviderModels`) +
             FfiConverterBoolean.allocationSize(value.`supportsInterrupt`) +
+            FfiConverterBoolean.allocationSize(value.`supportsSteer`) +
             FfiConverterBoolean.allocationSize(value.`supportsCommands`) +
             FfiConverterBoolean.allocationSize(value.`supportsPlugins`) +
             FfiConverterBoolean.allocationSize(value.`supportsMcp`) +
@@ -4809,6 +4817,7 @@ public object FfiConverterTypeUniffiAgent: FfiConverterRustBuffer<UniffiAgent> {
             FfiConverterBoolean.write(value.`supportsProviders`, buf)
             FfiConverterBoolean.write(value.`supportsProviderModels`, buf)
             FfiConverterBoolean.write(value.`supportsInterrupt`, buf)
+            FfiConverterBoolean.write(value.`supportsSteer`, buf)
             FfiConverterBoolean.write(value.`supportsCommands`, buf)
             FfiConverterBoolean.write(value.`supportsPlugins`, buf)
             FfiConverterBoolean.write(value.`supportsMcp`, buf)
@@ -6934,6 +6943,12 @@ data class UniffiOutboxItem (
     var `error`: kotlin.String?
     , 
     var `attempts`: kotlin.UInt
+    , 
+    /**
+     * Sent with `queue`: once `confirmed`, the session's `queued` shows it
+     * until it goes, not the transcript.
+     */
+    var `queued`: kotlin.Boolean = false 
     
 ){
     
@@ -6958,6 +6973,7 @@ public object FfiConverterTypeUniffiOutboxItem: FfiConverterRustBuffer<UniffiOut
             FfiConverterULong.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterUInt.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -6969,7 +6985,8 @@ public object FfiConverterTypeUniffiOutboxItem: FfiConverterRustBuffer<UniffiOut
             FfiConverterString.allocationSize(value.`state`) +
             FfiConverterULong.allocationSize(value.`createdAt`) +
             FfiConverterOptionalString.allocationSize(value.`error`) +
-            FfiConverterUInt.allocationSize(value.`attempts`)
+            FfiConverterUInt.allocationSize(value.`attempts`) +
+            FfiConverterBoolean.allocationSize(value.`queued`)
     )
 
     override fun write(value: UniffiOutboxItem, buf: ByteBuffer) {
@@ -6981,6 +6998,7 @@ public object FfiConverterTypeUniffiOutboxItem: FfiConverterRustBuffer<UniffiOut
             FfiConverterULong.write(value.`createdAt`, buf)
             FfiConverterOptionalString.write(value.`error`, buf)
             FfiConverterUInt.write(value.`attempts`, buf)
+            FfiConverterBoolean.write(value.`queued`, buf)
     }
 }
 
@@ -7806,6 +7824,54 @@ public object FfiConverterTypeUniffiProviderProfileWrite: FfiConverterRustBuffer
 
 
 
+/**
+ * One message the bridge holds for a session.
+ */
+data class UniffiQueuedInput (
+    /**
+     * The `inputId` it was sent with — what `SendQueuedNow` and
+     * `RemoveQueued` name.
+     */
+    var `id`: kotlin.String
+    , 
+    /**
+     * The start of its text, cut with `…`.
+     */
+    var `preview`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeUniffiQueuedInput: FfiConverterRustBuffer<UniffiQueuedInput> {
+    override fun read(buf: ByteBuffer): UniffiQueuedInput {
+        return UniffiQueuedInput(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: UniffiQueuedInput) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`preview`)
+    )
+
+    override fun write(value: UniffiQueuedInput, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`preview`, buf)
+    }
+}
+
+
+
 data class UniffiQuickPrompt (
     var `id`: kotlin.String
     , 
@@ -8132,6 +8198,12 @@ data class UniffiSessionSummary (
      * `UniffiIntent::RequestPersonas`, absent until the bridge answers.
      */
     var `personas`: UniffiPersonaList? = null 
+    , 
+    /**
+     * Messages the bridge holds for the session's next turns, in the order
+     * they will go (see `RemoteSessionInfo::queued`).
+     */
+    var `queued`: List<UniffiQueuedInput> = listOf() 
     
 ){
     
@@ -8171,6 +8243,7 @@ public object FfiConverterTypeUniffiSessionSummary: FfiConverterRustBuffer<Uniff
             FfiConverterOptionalTypeUniffiSessionCommands.read(buf),
             FfiConverterOptionalTypeUniffiSessionMcp.read(buf),
             FfiConverterOptionalTypeUniffiPersonaList.read(buf),
+            FfiConverterSequenceTypeUniffiQueuedInput.read(buf),
         )
     }
 
@@ -8197,7 +8270,8 @@ public object FfiConverterTypeUniffiSessionSummary: FfiConverterRustBuffer<Uniff
             FfiConverterOptionalTypeUniffiUsageData.allocationSize(value.`usage`) +
             FfiConverterOptionalTypeUniffiSessionCommands.allocationSize(value.`commands`) +
             FfiConverterOptionalTypeUniffiSessionMcp.allocationSize(value.`mcp`) +
-            FfiConverterOptionalTypeUniffiPersonaList.allocationSize(value.`personas`)
+            FfiConverterOptionalTypeUniffiPersonaList.allocationSize(value.`personas`) +
+            FfiConverterSequenceTypeUniffiQueuedInput.allocationSize(value.`queued`)
     )
 
     override fun write(value: UniffiSessionSummary, buf: ByteBuffer) {
@@ -8224,6 +8298,7 @@ public object FfiConverterTypeUniffiSessionSummary: FfiConverterRustBuffer<Uniff
             FfiConverterOptionalTypeUniffiSessionCommands.write(value.`commands`, buf)
             FfiConverterOptionalTypeUniffiSessionMcp.write(value.`mcp`, buf)
             FfiConverterOptionalTypeUniffiPersonaList.write(value.`personas`, buf)
+            FfiConverterSequenceTypeUniffiQueuedInput.write(value.`queued`, buf)
     }
 }
 
@@ -9654,6 +9729,40 @@ sealed class UniffiIntent {
         val `machine`: kotlin.String, 
         val `sessionId`: kotlin.String, 
         val `text`: kotlin.String, 
+        val `inputId`: kotlin.String, 
+        /**
+         * Hold it until the running turn ends; it is then listed in the
+         * session's `queued` until it goes.
+         */
+        val `queue`: kotlin.Boolean) : UniffiIntent()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Send a message the bridge holds for the session now (into the
+     * running turn, like a plain send).
+     */
+    data class SendQueuedNow(
+        val `machine`: kotlin.String, 
+        val `sessionId`: kotlin.String, 
+        val `inputId`: kotlin.String) : UniffiIntent()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * Drop a message the bridge holds for the session, unsent.
+     */
+    data class RemoveQueued(
+        val `machine`: kotlin.String, 
+        val `sessionId`: kotlin.String, 
         val `inputId`: kotlin.String) : UniffiIntent()
         
     {
@@ -10649,8 +10758,19 @@ public object FfiConverterTypeUniffiIntent : FfiConverterRustBuffer<UniffiIntent
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
+                FfiConverterBoolean.read(buf),
                 )
-            2 -> UniffiIntent.SendSessionFile(
+            2 -> UniffiIntent.SendQueuedNow(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                )
+            3 -> UniffiIntent.RemoveQueued(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                )
+            4 -> UniffiIntent.SendSessionFile(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
@@ -10659,23 +10779,23 @@ public object FfiConverterTypeUniffiIntent : FfiConverterRustBuffer<UniffiIntent
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            3 -> UniffiIntent.Interrupt(
+            5 -> UniffiIntent.Interrupt(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            4 -> UniffiIntent.StopTask(
+            6 -> UniffiIntent.StopTask(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            5 -> UniffiIntent.CloseSession(
+            7 -> UniffiIntent.CloseSession(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            6 -> UniffiIntent.RefreshSessions(
+            8 -> UniffiIntent.RefreshSessions(
                 FfiConverterString.read(buf),
                 )
-            7 -> UniffiIntent.CreateSession(
+            9 -> UniffiIntent.CreateSession(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterOptionalString.read(buf),
@@ -10686,118 +10806,118 @@ public object FfiConverterTypeUniffiIntent : FfiConverterRustBuffer<UniffiIntent
                 FfiConverterOptionalString.read(buf),
                 FfiConverterOptionalString.read(buf),
                 )
-            8 -> UniffiIntent.RequestModels(
+            10 -> UniffiIntent.RequestModels(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            9 -> UniffiIntent.RequestUsage(
+            11 -> UniffiIntent.RequestUsage(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            10 -> UniffiIntent.RequestCommands(
+            12 -> UniffiIntent.RequestCommands(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            11 -> UniffiIntent.RequestPersonas(
+            13 -> UniffiIntent.RequestPersonas(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterOptionalString.read(buf),
                 )
-            12 -> UniffiIntent.RequestPlugins(
+            14 -> UniffiIntent.RequestPlugins(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterBoolean.read(buf),
                 )
-            13 -> UniffiIntent.PluginAction(
+            15 -> UniffiIntent.PluginAction(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            14 -> UniffiIntent.AgentAction(
+            16 -> UniffiIntent.AgentAction(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            15 -> UniffiIntent.RequestMcp(
+            17 -> UniffiIntent.RequestMcp(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            16 -> UniffiIntent.McpAction(
+            18 -> UniffiIntent.McpAction(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterSequenceTypeUniffiMcpServerSpec.read(buf),
                 FfiConverterSequenceString.read(buf),
                 )
-            17 -> UniffiIntent.RequestPermissionRules(
+            19 -> UniffiIntent.RequestPermissionRules(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            18 -> UniffiIntent.RequestAccounts(
+            20 -> UniffiIntent.RequestAccounts(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterBoolean.read(buf),
                 )
-            19 -> UniffiIntent.AccountAction(
+            21 -> UniffiIntent.AccountAction(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterTypeUniffiAccountAction.read(buf),
                 )
-            20 -> UniffiIntent.DismissSignIn(
+            22 -> UniffiIntent.DismissSignIn(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            21 -> UniffiIntent.RemovePermissionRules(
+            23 -> UniffiIntent.RemovePermissionRules(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterSequenceString.read(buf),
                 )
-            22 -> UniffiIntent.RequestSessionMcp(
+            24 -> UniffiIntent.RequestSessionMcp(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            23 -> UniffiIntent.ToggleSessionMcp(
+            25 -> UniffiIntent.ToggleSessionMcp(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterBoolean.read(buf),
                 )
-            24 -> UniffiIntent.RequestProviderProfiles(
+            26 -> UniffiIntent.RequestProviderProfiles(
                 FfiConverterString.read(buf),
                 )
-            25 -> UniffiIntent.SetCredentials(
+            27 -> UniffiIntent.SetCredentials(
                 FfiConverterString.read(buf),
                 FfiConverterOptionalString.read(buf),
                 FfiConverterSequenceTypeUniffiCredentialWrite.read(buf),
                 )
-            26 -> UniffiIntent.SetProviderProfile(
+            28 -> UniffiIntent.SetProviderProfile(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterOptionalTypeUniffiProviderProfileWrite.read(buf),
                 )
-            27 -> UniffiIntent.WebSignIn(
+            29 -> UniffiIntent.WebSignIn(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            28 -> UniffiIntent.ClearWebSignIn(
+            30 -> UniffiIntent.ClearWebSignIn(
                 FfiConverterString.read(buf),
                 )
-            29 -> UniffiIntent.RequestWebBrowsers(
+            31 -> UniffiIntent.RequestWebBrowsers(
                 FfiConverterString.read(buf),
                 )
-            30 -> UniffiIntent.SignOutWebBrowser(
-                FfiConverterString.read(buf),
-                FfiConverterString.read(buf),
-                )
-            31 -> UniffiIntent.RespondPermission(
-                FfiConverterString.read(buf),
-                FfiConverterString.read(buf),
+            32 -> UniffiIntent.SignOutWebBrowser(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            32 -> UniffiIntent.AnswerQuestion(
+            33 -> UniffiIntent.RespondPermission(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                )
+            34 -> UniffiIntent.AnswerQuestion(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
@@ -10805,90 +10925,90 @@ public object FfiConverterTypeUniffiIntent : FfiConverterRustBuffer<UniffiIntent
                 FfiConverterSequenceUInt.read(buf),
                 FfiConverterOptionalString.read(buf),
                 )
-            33 -> UniffiIntent.RespondPlan(
+            35 -> UniffiIntent.RespondPlan(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterOptionalString.read(buf),
                 )
-            34 -> UniffiIntent.SetOption(
+            36 -> UniffiIntent.SetOption(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            35 -> UniffiIntent.SelectSession(
+            37 -> UniffiIntent.SelectSession(
                 FfiConverterString.read(buf),
                 FfiConverterOptionalString.read(buf),
                 )
-            36 -> UniffiIntent.SetPlanApprovalChoice(
+            38 -> UniffiIntent.SetPlanApprovalChoice(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            37 -> UniffiIntent.RetryOutboxItem(
+            39 -> UniffiIntent.RetryOutboxItem(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            38 -> UniffiIntent.DeleteSession(
+            40 -> UniffiIntent.DeleteSession(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterOptionalString.read(buf),
                 )
-            39 -> UniffiIntent.UndoDelete
-            40 -> UniffiIntent.SetTorEnabled(
+            41 -> UniffiIntent.UndoDelete
+            42 -> UniffiIntent.SetTorEnabled(
                 FfiConverterBoolean.read(buf),
                 )
-            41 -> UniffiIntent.SetStayConnected(
+            43 -> UniffiIntent.SetStayConnected(
                 FfiConverterBoolean.read(buf),
                 )
-            42 -> UniffiIntent.SetBlossomServer(
+            44 -> UniffiIntent.SetBlossomServer(
                 FfiConverterString.read(buf),
                 )
-            43 -> UniffiIntent.SetNotificationsEnabled(
+            45 -> UniffiIntent.SetNotificationsEnabled(
                 FfiConverterBoolean.read(buf),
                 )
-            44 -> UniffiIntent.SetUiScale(
+            46 -> UniffiIntent.SetUiScale(
                 FfiConverterDouble.read(buf),
                 )
-            45 -> UniffiIntent.SetShowUsageBadge(
+            47 -> UniffiIntent.SetShowUsageBadge(
                 FfiConverterBoolean.read(buf),
                 )
-            46 -> UniffiIntent.SetShowCommitBadge(
+            48 -> UniffiIntent.SetShowCommitBadge(
                 FfiConverterBoolean.read(buf),
                 )
-            47 -> UniffiIntent.AddQuickPrompt(
+            49 -> UniffiIntent.AddQuickPrompt(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            48 -> UniffiIntent.UpdateQuickPrompt(
+            50 -> UniffiIntent.UpdateQuickPrompt(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            49 -> UniffiIntent.RemoveQuickPrompt(
+            51 -> UniffiIntent.RemoveQuickPrompt(
                 FfiConverterString.read(buf),
                 )
-            50 -> UniffiIntent.DismissPendingSession(
+            52 -> UniffiIntent.DismissPendingSession(
                 FfiConverterString.read(buf),
                 )
-            51 -> UniffiIntent.RemoveMachine(
+            53 -> UniffiIntent.RemoveMachine(
                 FfiConverterString.read(buf),
                 )
-            52 -> UniffiIntent.SetDirectEndpoints(
+            54 -> UniffiIntent.SetDirectEndpoints(
                 FfiConverterString.read(buf),
                 FfiConverterSequenceString.read(buf),
                 )
-            53 -> UniffiIntent.SetMachineRelays(
+            55 -> UniffiIntent.SetMachineRelays(
                 FfiConverterString.read(buf),
                 FfiConverterSequenceString.read(buf),
                 )
-            54 -> UniffiIntent.SetDefaultAgent(
+            56 -> UniffiIntent.SetDefaultAgent(
                 FfiConverterString.read(buf),
                 FfiConverterOptionalString.read(buf),
                 )
-            55 -> UniffiIntent.SetAgentDefaults(
+            57 -> UniffiIntent.SetAgentDefaults(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
@@ -10896,66 +11016,66 @@ public object FfiConverterTypeUniffiIntent : FfiConverterRustBuffer<UniffiIntent
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            56 -> UniffiIntent.BeginPairing(
+            58 -> UniffiIntent.BeginPairing(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            57 -> UniffiIntent.BeginManualPairing(
+            59 -> UniffiIntent.BeginManualPairing(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            58 -> UniffiIntent.StagePairing(
+            60 -> UniffiIntent.StagePairing(
                 FfiConverterString.read(buf),
                 )
-            59 -> UniffiIntent.ConfirmStagedPairing(
+            61 -> UniffiIntent.ConfirmStagedPairing(
                 FfiConverterString.read(buf),
                 )
-            60 -> UniffiIntent.DismissStagedPairing
-            61 -> UniffiIntent.ResetPairing
-            62 -> UniffiIntent.SetBackupRelay(
+            62 -> UniffiIntent.DismissStagedPairing
+            63 -> UniffiIntent.ResetPairing
+            64 -> UniffiIntent.SetBackupRelay(
                 FfiConverterString.read(buf),
                 )
-            63 -> UniffiIntent.BackupNow
-            64 -> UniffiIntent.DisableBackup(
+            65 -> UniffiIntent.BackupNow
+            66 -> UniffiIntent.DisableBackup(
                 FfiConverterBoolean.read(buf),
                 )
-            65 -> UniffiIntent.OpenTerminal(
+            67 -> UniffiIntent.OpenTerminal(
                 FfiConverterString.read(buf),
                 FfiConverterOptionalString.read(buf),
                 FfiConverterUShort.read(buf),
                 FfiConverterUShort.read(buf),
                 )
-            66 -> UniffiIntent.AttachTerminal(
+            68 -> UniffiIntent.AttachTerminal(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            67 -> UniffiIntent.DetachTerminal(
+            69 -> UniffiIntent.DetachTerminal(
                 FfiConverterString.read(buf),
                 )
-            68 -> UniffiIntent.TerminalInput(
+            70 -> UniffiIntent.TerminalInput(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterByteArray.read(buf),
                 FfiConverterBoolean.read(buf),
                 )
-            69 -> UniffiIntent.TerminalPaste(
+            71 -> UniffiIntent.TerminalPaste(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterByteArray.read(buf),
                 )
-            70 -> UniffiIntent.ResizeTerminal(
+            72 -> UniffiIntent.ResizeTerminal(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 FfiConverterUShort.read(buf),
                 FfiConverterUShort.read(buf),
                 )
-            71 -> UniffiIntent.TakeOverTerminal(
+            73 -> UniffiIntent.TakeOverTerminal(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            72 -> UniffiIntent.CloseTerminal(
+            74 -> UniffiIntent.CloseTerminal(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
@@ -10971,6 +11091,25 @@ public object FfiConverterTypeUniffiIntent : FfiConverterRustBuffer<UniffiIntent
                 + FfiConverterString.allocationSize(value.`machine`)
                 + FfiConverterString.allocationSize(value.`sessionId`)
                 + FfiConverterString.allocationSize(value.`text`)
+                + FfiConverterString.allocationSize(value.`inputId`)
+                + FfiConverterBoolean.allocationSize(value.`queue`)
+            )
+        }
+        is UniffiIntent.SendQueuedNow -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`machine`)
+                + FfiConverterString.allocationSize(value.`sessionId`)
+                + FfiConverterString.allocationSize(value.`inputId`)
+            )
+        }
+        is UniffiIntent.RemoveQueued -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`machine`)
+                + FfiConverterString.allocationSize(value.`sessionId`)
                 + FfiConverterString.allocationSize(value.`inputId`)
             )
         }
@@ -11581,10 +11720,25 @@ public object FfiConverterTypeUniffiIntent : FfiConverterRustBuffer<UniffiIntent
                 FfiConverterString.write(value.`sessionId`, buf)
                 FfiConverterString.write(value.`text`, buf)
                 FfiConverterString.write(value.`inputId`, buf)
+                FfiConverterBoolean.write(value.`queue`, buf)
+                Unit
+            }
+            is UniffiIntent.SendQueuedNow -> {
+                buf.putInt(2)
+                FfiConverterString.write(value.`machine`, buf)
+                FfiConverterString.write(value.`sessionId`, buf)
+                FfiConverterString.write(value.`inputId`, buf)
+                Unit
+            }
+            is UniffiIntent.RemoveQueued -> {
+                buf.putInt(3)
+                FfiConverterString.write(value.`machine`, buf)
+                FfiConverterString.write(value.`sessionId`, buf)
+                FfiConverterString.write(value.`inputId`, buf)
                 Unit
             }
             is UniffiIntent.SendSessionFile -> {
-                buf.putInt(2)
+                buf.putInt(4)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterString.write(value.`sessionId`, buf)
                 FfiConverterString.write(value.`text`, buf)
@@ -11595,31 +11749,31 @@ public object FfiConverterTypeUniffiIntent : FfiConverterRustBuffer<UniffiIntent
                 Unit
             }
             is UniffiIntent.Interrupt -> {
-                buf.putInt(3)
+                buf.putInt(5)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterString.write(value.`sessionId`, buf)
                 Unit
             }
             is UniffiIntent.StopTask -> {
-                buf.putInt(4)
+                buf.putInt(6)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterString.write(value.`sessionId`, buf)
                 FfiConverterString.write(value.`taskId`, buf)
                 Unit
             }
             is UniffiIntent.CloseSession -> {
-                buf.putInt(5)
+                buf.putInt(7)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterString.write(value.`sessionId`, buf)
                 Unit
             }
             is UniffiIntent.RefreshSessions -> {
-                buf.putInt(6)
+                buf.putInt(8)
                 FfiConverterString.write(value.`machine`, buf)
                 Unit
             }
             is UniffiIntent.CreateSession -> {
-                buf.putInt(7)
+                buf.putInt(9)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterString.write(value.`agent`, buf)
                 FfiConverterOptionalString.write(value.`cwd`, buf)
@@ -11632,39 +11786,39 @@ public object FfiConverterTypeUniffiIntent : FfiConverterRustBuffer<UniffiIntent
                 Unit
             }
             is UniffiIntent.RequestModels -> {
-                buf.putInt(8)
+                buf.putInt(10)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterString.write(value.`agent`, buf)
                 Unit
             }
             is UniffiIntent.RequestUsage -> {
-                buf.putInt(9)
+                buf.putInt(11)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterString.write(value.`sessionId`, buf)
                 Unit
             }
             is UniffiIntent.RequestCommands -> {
-                buf.putInt(10)
+                buf.putInt(12)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterString.write(value.`sessionId`, buf)
                 Unit
             }
             is UniffiIntent.RequestPersonas -> {
-                buf.putInt(11)
+                buf.putInt(13)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterString.write(value.`agent`, buf)
                 FfiConverterOptionalString.write(value.`sessionId`, buf)
                 Unit
             }
             is UniffiIntent.RequestPlugins -> {
-                buf.putInt(12)
+                buf.putInt(14)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterString.write(value.`agent`, buf)
                 FfiConverterBoolean.write(value.`available`, buf)
                 Unit
             }
             is UniffiIntent.PluginAction -> {
-                buf.putInt(13)
+                buf.putInt(15)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterString.write(value.`agent`, buf)
                 FfiConverterString.write(value.`action`, buf)
@@ -11672,20 +11826,20 @@ public object FfiConverterTypeUniffiIntent : FfiConverterRustBuffer<UniffiIntent
                 Unit
             }
             is UniffiIntent.AgentAction -> {
-                buf.putInt(14)
+                buf.putInt(16)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterString.write(value.`agent`, buf)
                 FfiConverterString.write(value.`action`, buf)
                 Unit
             }
             is UniffiIntent.RequestMcp -> {
-                buf.putInt(15)
+                buf.putInt(17)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterString.write(value.`agent`, buf)
                 Unit
             }
             is UniffiIntent.McpAction -> {
-                buf.putInt(16)
+                buf.putInt(18)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterString.write(value.`agent`, buf)
                 FfiConverterString.write(value.`action`, buf)
@@ -11694,20 +11848,20 @@ public object FfiConverterTypeUniffiIntent : FfiConverterRustBuffer<UniffiIntent
                 Unit
             }
             is UniffiIntent.RequestPermissionRules -> {
-                buf.putInt(17)
+                buf.putInt(19)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterString.write(value.`agent`, buf)
                 Unit
             }
             is UniffiIntent.RequestAccounts -> {
-                buf.putInt(18)
+                buf.putInt(20)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterString.write(value.`agent`, buf)
                 FfiConverterBoolean.write(value.`all`, buf)
                 Unit
             }
             is UniffiIntent.AccountAction -> {
-                buf.putInt(19)
+                buf.putInt(21)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterString.write(value.`agent`, buf)
                 FfiConverterString.write(value.`account`, buf)
@@ -11715,26 +11869,26 @@ public object FfiConverterTypeUniffiIntent : FfiConverterRustBuffer<UniffiIntent
                 Unit
             }
             is UniffiIntent.DismissSignIn -> {
-                buf.putInt(20)
+                buf.putInt(22)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterString.write(value.`agent`, buf)
                 Unit
             }
             is UniffiIntent.RemovePermissionRules -> {
-                buf.putInt(21)
+                buf.putInt(23)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterString.write(value.`agent`, buf)
                 FfiConverterSequenceString.write(value.`ids`, buf)
                 Unit
             }
             is UniffiIntent.RequestSessionMcp -> {
-                buf.putInt(22)
+                buf.putInt(24)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterString.write(value.`sessionId`, buf)
                 Unit
             }
             is UniffiIntent.ToggleSessionMcp -> {
-                buf.putInt(23)
+                buf.putInt(25)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterString.write(value.`sessionId`, buf)
                 FfiConverterString.write(value.`name`, buf)
@@ -11742,48 +11896,48 @@ public object FfiConverterTypeUniffiIntent : FfiConverterRustBuffer<UniffiIntent
                 Unit
             }
             is UniffiIntent.RequestProviderProfiles -> {
-                buf.putInt(24)
+                buf.putInt(26)
                 FfiConverterString.write(value.`machine`, buf)
                 Unit
             }
             is UniffiIntent.SetCredentials -> {
-                buf.putInt(25)
+                buf.putInt(27)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterOptionalString.write(value.`agent`, buf)
                 FfiConverterSequenceTypeUniffiCredentialWrite.write(value.`values`, buf)
                 Unit
             }
             is UniffiIntent.SetProviderProfile -> {
-                buf.putInt(26)
+                buf.putInt(28)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterString.write(value.`profileId`, buf)
                 FfiConverterOptionalTypeUniffiProviderProfileWrite.write(value.`profile`, buf)
                 Unit
             }
             is UniffiIntent.WebSignIn -> {
-                buf.putInt(27)
+                buf.putInt(29)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterString.write(value.`code`, buf)
                 Unit
             }
             is UniffiIntent.ClearWebSignIn -> {
-                buf.putInt(28)
+                buf.putInt(30)
                 FfiConverterString.write(value.`machine`, buf)
                 Unit
             }
             is UniffiIntent.RequestWebBrowsers -> {
-                buf.putInt(29)
+                buf.putInt(31)
                 FfiConverterString.write(value.`machine`, buf)
                 Unit
             }
             is UniffiIntent.SignOutWebBrowser -> {
-                buf.putInt(30)
+                buf.putInt(32)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterString.write(value.`id`, buf)
                 Unit
             }
             is UniffiIntent.RespondPermission -> {
-                buf.putInt(31)
+                buf.putInt(33)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterString.write(value.`sessionId`, buf)
                 FfiConverterString.write(value.`requestId`, buf)
@@ -11791,7 +11945,7 @@ public object FfiConverterTypeUniffiIntent : FfiConverterRustBuffer<UniffiIntent
                 Unit
             }
             is UniffiIntent.AnswerQuestion -> {
-                buf.putInt(32)
+                buf.putInt(34)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterString.write(value.`sessionId`, buf)
                 FfiConverterString.write(value.`requestId`, buf)
@@ -11801,7 +11955,7 @@ public object FfiConverterTypeUniffiIntent : FfiConverterRustBuffer<UniffiIntent
                 Unit
             }
             is UniffiIntent.RespondPlan -> {
-                buf.putInt(33)
+                buf.putInt(35)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterString.write(value.`sessionId`, buf)
                 FfiConverterString.write(value.`requestId`, buf)
@@ -11810,7 +11964,7 @@ public object FfiConverterTypeUniffiIntent : FfiConverterRustBuffer<UniffiIntent
                 Unit
             }
             is UniffiIntent.SetOption -> {
-                buf.putInt(34)
+                buf.putInt(36)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterString.write(value.`sessionId`, buf)
                 FfiConverterString.write(value.`option`, buf)
@@ -11818,118 +11972,118 @@ public object FfiConverterTypeUniffiIntent : FfiConverterRustBuffer<UniffiIntent
                 Unit
             }
             is UniffiIntent.SelectSession -> {
-                buf.putInt(35)
+                buf.putInt(37)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterOptionalString.write(value.`sessionId`, buf)
                 Unit
             }
             is UniffiIntent.SetPlanApprovalChoice -> {
-                buf.putInt(36)
+                buf.putInt(38)
                 FfiConverterString.write(value.`cardId`, buf)
                 FfiConverterString.write(value.`key`, buf)
                 Unit
             }
             is UniffiIntent.RetryOutboxItem -> {
-                buf.putInt(37)
+                buf.putInt(39)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterString.write(value.`id`, buf)
                 Unit
             }
             is UniffiIntent.DeleteSession -> {
-                buf.putInt(38)
+                buf.putInt(40)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterString.write(value.`sessionId`, buf)
                 FfiConverterOptionalString.write(value.`label`, buf)
                 Unit
             }
             is UniffiIntent.UndoDelete -> {
-                buf.putInt(39)
+                buf.putInt(41)
                 Unit
             }
             is UniffiIntent.SetTorEnabled -> {
-                buf.putInt(40)
+                buf.putInt(42)
                 FfiConverterBoolean.write(value.`enabled`, buf)
                 Unit
             }
             is UniffiIntent.SetStayConnected -> {
-                buf.putInt(41)
-                FfiConverterBoolean.write(value.`enabled`, buf)
-                Unit
-            }
-            is UniffiIntent.SetBlossomServer -> {
-                buf.putInt(42)
-                FfiConverterString.write(value.`url`, buf)
-                Unit
-            }
-            is UniffiIntent.SetNotificationsEnabled -> {
                 buf.putInt(43)
                 FfiConverterBoolean.write(value.`enabled`, buf)
                 Unit
             }
-            is UniffiIntent.SetUiScale -> {
+            is UniffiIntent.SetBlossomServer -> {
                 buf.putInt(44)
-                FfiConverterDouble.write(value.`scale`, buf)
+                FfiConverterString.write(value.`url`, buf)
                 Unit
             }
-            is UniffiIntent.SetShowUsageBadge -> {
+            is UniffiIntent.SetNotificationsEnabled -> {
                 buf.putInt(45)
                 FfiConverterBoolean.write(value.`enabled`, buf)
                 Unit
             }
-            is UniffiIntent.SetShowCommitBadge -> {
+            is UniffiIntent.SetUiScale -> {
                 buf.putInt(46)
+                FfiConverterDouble.write(value.`scale`, buf)
+                Unit
+            }
+            is UniffiIntent.SetShowUsageBadge -> {
+                buf.putInt(47)
+                FfiConverterBoolean.write(value.`enabled`, buf)
+                Unit
+            }
+            is UniffiIntent.SetShowCommitBadge -> {
+                buf.putInt(48)
                 FfiConverterBoolean.write(value.`enabled`, buf)
                 Unit
             }
             is UniffiIntent.AddQuickPrompt -> {
-                buf.putInt(47)
+                buf.putInt(49)
                 FfiConverterString.write(value.`id`, buf)
                 FfiConverterString.write(value.`label`, buf)
                 FfiConverterString.write(value.`text`, buf)
                 Unit
             }
             is UniffiIntent.UpdateQuickPrompt -> {
-                buf.putInt(48)
+                buf.putInt(50)
                 FfiConverterString.write(value.`id`, buf)
                 FfiConverterString.write(value.`label`, buf)
                 FfiConverterString.write(value.`text`, buf)
                 Unit
             }
             is UniffiIntent.RemoveQuickPrompt -> {
-                buf.putInt(49)
+                buf.putInt(51)
                 FfiConverterString.write(value.`id`, buf)
                 Unit
             }
             is UniffiIntent.DismissPendingSession -> {
-                buf.putInt(50)
+                buf.putInt(52)
                 FfiConverterString.write(value.`pendingId`, buf)
                 Unit
             }
             is UniffiIntent.RemoveMachine -> {
-                buf.putInt(51)
+                buf.putInt(53)
                 FfiConverterString.write(value.`pubkeyHex`, buf)
                 Unit
             }
             is UniffiIntent.SetDirectEndpoints -> {
-                buf.putInt(52)
+                buf.putInt(54)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterSequenceString.write(value.`endpoints`, buf)
                 Unit
             }
             is UniffiIntent.SetMachineRelays -> {
-                buf.putInt(53)
+                buf.putInt(55)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterSequenceString.write(value.`relays`, buf)
                 Unit
             }
             is UniffiIntent.SetDefaultAgent -> {
-                buf.putInt(54)
+                buf.putInt(56)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterOptionalString.write(value.`agent`, buf)
                 Unit
             }
             is UniffiIntent.SetAgentDefaults -> {
-                buf.putInt(55)
+                buf.putInt(57)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterString.write(value.`agent`, buf)
                 FfiConverterString.write(value.`mode`, buf)
@@ -11939,13 +12093,13 @@ public object FfiConverterTypeUniffiIntent : FfiConverterRustBuffer<UniffiIntent
                 Unit
             }
             is UniffiIntent.BeginPairing -> {
-                buf.putInt(56)
+                buf.putInt(58)
                 FfiConverterString.write(value.`url`, buf)
                 FfiConverterString.write(value.`label`, buf)
                 Unit
             }
             is UniffiIntent.BeginManualPairing -> {
-                buf.putInt(57)
+                buf.putInt(59)
                 FfiConverterString.write(value.`npub`, buf)
                 FfiConverterString.write(value.`token`, buf)
                 FfiConverterString.write(value.`relays`, buf)
@@ -11953,39 +12107,39 @@ public object FfiConverterTypeUniffiIntent : FfiConverterRustBuffer<UniffiIntent
                 Unit
             }
             is UniffiIntent.StagePairing -> {
-                buf.putInt(58)
+                buf.putInt(60)
                 FfiConverterString.write(value.`url`, buf)
                 Unit
             }
             is UniffiIntent.ConfirmStagedPairing -> {
-                buf.putInt(59)
+                buf.putInt(61)
                 FfiConverterString.write(value.`label`, buf)
                 Unit
             }
             is UniffiIntent.DismissStagedPairing -> {
-                buf.putInt(60)
+                buf.putInt(62)
                 Unit
             }
             is UniffiIntent.ResetPairing -> {
-                buf.putInt(61)
+                buf.putInt(63)
                 Unit
             }
             is UniffiIntent.SetBackupRelay -> {
-                buf.putInt(62)
+                buf.putInt(64)
                 FfiConverterString.write(value.`url`, buf)
                 Unit
             }
             is UniffiIntent.BackupNow -> {
-                buf.putInt(63)
+                buf.putInt(65)
                 Unit
             }
             is UniffiIntent.DisableBackup -> {
-                buf.putInt(64)
+                buf.putInt(66)
                 FfiConverterBoolean.write(value.`delete`, buf)
                 Unit
             }
             is UniffiIntent.OpenTerminal -> {
-                buf.putInt(65)
+                buf.putInt(67)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterOptionalString.write(value.`session`, buf)
                 FfiConverterUShort.write(value.`cols`, buf)
@@ -11993,18 +12147,18 @@ public object FfiConverterTypeUniffiIntent : FfiConverterRustBuffer<UniffiIntent
                 Unit
             }
             is UniffiIntent.AttachTerminal -> {
-                buf.putInt(66)
+                buf.putInt(68)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterString.write(value.`term`, buf)
                 Unit
             }
             is UniffiIntent.DetachTerminal -> {
-                buf.putInt(67)
+                buf.putInt(69)
                 FfiConverterString.write(value.`machine`, buf)
                 Unit
             }
             is UniffiIntent.TerminalInput -> {
-                buf.putInt(68)
+                buf.putInt(70)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterString.write(value.`term`, buf)
                 FfiConverterByteArray.write(value.`bytes`, buf)
@@ -12012,14 +12166,14 @@ public object FfiConverterTypeUniffiIntent : FfiConverterRustBuffer<UniffiIntent
                 Unit
             }
             is UniffiIntent.TerminalPaste -> {
-                buf.putInt(69)
+                buf.putInt(71)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterString.write(value.`term`, buf)
                 FfiConverterByteArray.write(value.`bytes`, buf)
                 Unit
             }
             is UniffiIntent.ResizeTerminal -> {
-                buf.putInt(70)
+                buf.putInt(72)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterString.write(value.`term`, buf)
                 FfiConverterUShort.write(value.`cols`, buf)
@@ -12027,13 +12181,13 @@ public object FfiConverterTypeUniffiIntent : FfiConverterRustBuffer<UniffiIntent
                 Unit
             }
             is UniffiIntent.TakeOverTerminal -> {
-                buf.putInt(71)
+                buf.putInt(73)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterString.write(value.`term`, buf)
                 Unit
             }
             is UniffiIntent.CloseTerminal -> {
-                buf.putInt(72)
+                buf.putInt(74)
                 FfiConverterString.write(value.`machine`, buf)
                 FfiConverterString.write(value.`term`, buf)
                 Unit
@@ -14453,6 +14607,34 @@ public object FfiConverterSequenceTypeUniffiProviderProfileInfo: FfiConverterRus
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeUniffiProviderProfileInfo.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeUniffiQueuedInput: FfiConverterRustBuffer<List<UniffiQueuedInput>> {
+    override fun read(buf: ByteBuffer): List<UniffiQueuedInput> {
+        val len = buf.getInt()
+        return List<UniffiQueuedInput>(len) {
+            FfiConverterTypeUniffiQueuedInput.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<UniffiQueuedInput>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeUniffiQueuedInput.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<UniffiQueuedInput>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeUniffiQueuedInput.write(it, buf)
         }
     }
 }

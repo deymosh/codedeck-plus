@@ -67,7 +67,10 @@ private fun coveredOutboxIds(items: List<UniffiOutboxItem>, userEntries: List<Se
 
 /** The outbox rows a session's transcript renders after its display
  *  entries: every item — whatever its ack state — that no user entry covers
- *  yet, oldest first. */
+ *  yet, oldest first. A queued send the bridge acknowledged is not one: the
+ *  bridge holds it and lists it in the session's `queued`, and writes its
+ *  transcript entry only when it goes — a row here would sit at the end of
+ *  the transcript, above turns it has not reached. */
 fun visibleOutboxItems(
     items: List<UniffiOutboxItem>,
     machine: String,
@@ -77,5 +80,5 @@ fun visibleOutboxItems(
     val sessionItems = items.filter { it.machine == machine && it.sessionId == sessionId }.sortedBy { it.createdAt }
     if (sessionItems.isEmpty()) return emptyList()
     val covered = coveredOutboxIds(sessionItems, userEntriesOf(displayEntries))
-    return sessionItems.filterNot { covered.contains(it.id) }
+    return sessionItems.filterNot { covered.contains(it.id) || (it.queued && it.state == "confirmed") }
 }
