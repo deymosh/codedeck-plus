@@ -203,7 +203,7 @@ fun rememberTranscriptPin(listState: LazyListState, itemCount: Int): TranscriptP
     }
 
     // Layout-driven viewport shifts: a bar appearing below the list (keyboard,
-    // ThinkingIndicator, PendingPermissionBar, attachment strip, quick
+    // ThinkingIndicator, the approval dock, attachment strip, quick
     // prompts, SendFailedBar, composer) or an entry
     // growing in place shrinks the room at the bottom with no scroll and no
     // new entry, so neither effect above sees it. Whenever the list comes to

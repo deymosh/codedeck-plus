@@ -48,9 +48,10 @@ fun isFreeTextOption(label: String, index: Int, total: Int): Boolean {
 }
 
 /** The answering surface for ONE question: options / multi-select toggles /
- *  free-text input. `onSelect` gets 0-based option indices. */
+ *  free-text input. `onSelect` gets 0-based option indices. The card and the
+ *  session's approval dock both answer through it. */
 @Composable
-private fun QuestionAnswerBody(
+internal fun QuestionAnswerBody(
     question: QuestionView,
     onSelect: (List<Int>) -> Unit,
     onTextAnswer: (String) -> Unit,
@@ -163,6 +164,9 @@ private fun QuestionAnswerBody(
  * ([questionCardKey]), so the card moves on to the next unanswered question
  * right away, and the whole card resolves when the bridge reports the ask
  * answered.
+ *
+ * While the session's approval dock holds this ask ([docked]), the card
+ * keeps the question and leaves the answering to the dock.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -172,6 +176,7 @@ fun QuestionCard(
     sessionId: String,
     respondedCards: Set<String>,
     actions: CardActions,
+    docked: Boolean = false,
 ) {
     val answeredSet = item.questions
         .filter { respondedCards.contains(questionCardKey(item.requestId, it.index)) }
@@ -216,6 +221,10 @@ fun QuestionCard(
             fontSize = Tokens.TextMd,
             modifier = Modifier.padding(top = Tokens.Space1, bottom = Tokens.Space1),
         )
+        if (docked) {
+            AnswerBelow()
+            return@Column
+        }
         QuestionAnswerBody(
             question = active,
             onSelect = { indices ->

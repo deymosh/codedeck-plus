@@ -39,6 +39,9 @@ import uniffi.client_ffi.UniffiIntent
  * choice, in one answer, rather than as a message after it — by then the
  * agent may already be revising without it. Sending it empty keeps planning
  * with no feedback.
+ *
+ * While the session's approval dock holds this plan ([docked]), the card
+ * only asks, and the dock answers.
  */
 @Composable
 fun PlanApprovalCard(
@@ -48,6 +51,7 @@ fun PlanApprovalCard(
     responded: Boolean,
     choice: String?,
     actions: CardActions,
+    docked: Boolean = false,
 ) {
     if (item.answered != null || responded) {
         val chosen = choice?.let { id -> item.options.firstOrNull { it.id == id }?.label }
@@ -57,46 +61,70 @@ fun PlanApprovalCard(
         return
     }
 
-    var writingFeedback by remember(item.requestId) { mutableStateOf(false) }
-    var feedback by remember(item.requestId) { mutableStateOf("") }
-    fun respond(optionId: String, withFeedback: String?) {
-        actions(UniffiIntent.SetPlanApprovalChoice(cardId = item.requestId, key = optionId))
-        actions(
-            UniffiIntent.RespondPlan(
-                machine = machine,
-                sessionId = sessionId,
-                requestId = item.requestId,
-                optionId = optionId,
-                feedback = withFeedback?.trim()?.takeIf { it.isNotEmpty() },
-            ),
-        )
-    }
-
     Column(Modifier.interactionCard(waiting = true)) {
         Text("Approve this plan?", color = Tokens.Text, fontSize = Tokens.TextMd)
-        val revise = item.revise
-        if (writingFeedback && revise != null) {
-            Row(
-                Modifier.fillMaxWidth().padding(top = Tokens.Space2),
-                horizontalArrangement = Arrangement.spacedBy(Tokens.Space2),
-            ) {
-                OutlinedTextField(
-                    value = feedback,
-                    onValueChange = { feedback = it },
-                    placeholder = { Text("What should change? (optional)") },
-                    modifier = Modifier.weight(1f),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { respond(revise, feedback) }),
-                )
-                ActionChip("Send", Tokens.Text) { respond(revise, feedback) }
-            }
-            // Choosing to revise is not a commitment until it is sent: the
-            // other choices stay one tap away, and the draft is kept.
-            TextButton(onClick = { writingFeedback = false }) {
-                Text("Back to options", color = Tokens.TextMuted, fontSize = Tokens.TextXs)
-            }
+        if (docked) {
+            AnswerBelow()
             return@Column
         }
+        PlanApprovalChoices(item) { optionId, feedback ->
+            respondToPlan(actions, machine, sessionId, item.requestId, optionId, feedback)
+        }
+    }
+}
+
+/** Answers a plan. The choice is recorded first, so the card can name it
+ *  before the bridge resolves the request. */
+internal fun respondToPlan(
+    actions: CardActions,
+    machine: String,
+    sessionId: String,
+    requestId: String,
+    optionId: String,
+    feedback: String?,
+) {
+    actions(UniffiIntent.SetPlanApprovalChoice(cardId = requestId, key = optionId))
+    actions(
+        UniffiIntent.RespondPlan(
+            machine = machine,
+            sessionId = sessionId,
+            requestId = requestId,
+            optionId = optionId,
+            feedback = feedback?.trim()?.takeIf { it.isNotEmpty() },
+        ),
+    )
+}
+
+/** A plan's choices, and the feedback its revise option asks for first. The
+ *  card and the session's approval dock both answer through it. */
+@Composable
+internal fun PlanApprovalChoices(item: DisplayEntry.PlanApproval, respond: (optionId: String, feedback: String?) -> Unit) {
+    var writingFeedback by remember(item.requestId) { mutableStateOf(false) }
+    var feedback by remember(item.requestId) { mutableStateOf("") }
+    val revise = item.revise
+    if (writingFeedback && revise != null) {
+        Row(
+            Modifier.fillMaxWidth().padding(top = Tokens.Space2),
+            horizontalArrangement = Arrangement.spacedBy(Tokens.Space2),
+        ) {
+            OutlinedTextField(
+                value = feedback,
+                onValueChange = { feedback = it },
+                placeholder = { Text("What should change? (optional)") },
+                modifier = Modifier.weight(1f),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { respond(revise, feedback) }),
+            )
+            ActionChip("Send", Tokens.Text) { respond(revise, feedback) }
+        }
+        // Choosing to revise is not a commitment until it is sent: the
+        // other choices stay one tap away, and the draft is kept.
+        TextButton(onClick = { writingFeedback = false }) {
+            Text("Back to options", color = Tokens.TextMuted, fontSize = Tokens.TextXs)
+        }
+        return
+    }
+    Column {
         item.options.forEachIndexed { i, option ->
             PlanOption(option.label, option.description, primary = i == 0) {
                 if (option.id == revise) writingFeedback = true else respond(option.id, null)

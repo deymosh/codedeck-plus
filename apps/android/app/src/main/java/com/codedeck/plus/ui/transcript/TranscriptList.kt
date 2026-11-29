@@ -105,11 +105,14 @@ fun TranscriptList(
      *  each arrival recompose the list alone, not the screen around it —
      *  its top bar and the composer being typed in. */
     arrivingReplies: (() -> List<LiveReply>)? = null,
+    /** The card the approval dock under the list holds (its request id):
+     *  its row here shows what it asks and leaves the answer to the dock. */
+    dockedCard: String? = null,
 ) = key(sessionId) {
     val typed = if (arrivingReplies != null) rememberTypedReplies(arrivingReplies()) else liveReplies
     TranscriptListContent(
         displayEntries, typed, outboxItems, machine, sessionId, syncState, contiguous,
-        respondedCards, planApprovalChoices, running, activity, canStopTasks, dispatch, modifier, turnStartedAt,
+        respondedCards, planApprovalChoices, running, activity, canStopTasks, dispatch, modifier, turnStartedAt, dockedCard,
     )
 }
 
@@ -154,6 +157,7 @@ private fun TranscriptListContent(
     dispatch: (UniffiIntent) -> Unit,
     modifier: Modifier = Modifier,
     turnStartedAt: Long? = null,
+    dockedCard: String? = null,
 ) {
     var expandedGroups by remember(sessionId) { mutableStateOf(setOf<Long>()) }
     // The tool group whose sheet is open, by seq: the sheet reads the group
@@ -289,6 +293,7 @@ private fun TranscriptListContent(
                         respondedCards = respondedCards,
                         planChoices = planApprovalChoices,
                         actions = dispatch,
+                        dockedCard = dockedCard,
                     )
                 }
                 if (running) {
@@ -438,6 +443,7 @@ private fun TranscriptRow(
     respondedCards: Set<String>,
     planChoices: Map<String, String>,
     actions: (UniffiIntent) -> Unit,
+    dockedCard: String?,
 ) {
     when (item) {
         is DisplayEntry.UserMessage -> UserMessageRow(item.text)
@@ -455,6 +461,7 @@ private fun TranscriptRow(
             responded = respondedCards.contains(item.requestId),
             choice = planChoices[item.requestId],
             actions = actions,
+            docked = item.requestId == dockedCard,
         )
         is DisplayEntry.Question -> QuestionCard(
             item = item,
@@ -462,6 +469,7 @@ private fun TranscriptRow(
             sessionId = sessionId,
             respondedCards = respondedCards,
             actions = actions,
+            docked = item.requestId == dockedCard,
         )
         is DisplayEntry.PermissionRequest -> PermissionCard(
             item = item,
@@ -469,6 +477,7 @@ private fun TranscriptRow(
             sessionId = sessionId,
             responded = respondedCards.contains(item.requestId),
             actions = actions,
+            docked = item.requestId == dockedCard,
         )
     }
 }

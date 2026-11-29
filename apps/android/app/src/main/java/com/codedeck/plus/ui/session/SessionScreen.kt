@@ -91,6 +91,7 @@ import com.codedeck.plus.ui.transcript.TranscriptList
 import com.codedeck.plus.ui.transcript.TranscriptRows
 import com.codedeck.plus.ui.transcript.parsePendingPermission
 import com.codedeck.plus.ui.transcript.questionCardKey
+import com.codedeck.plus.ui.transcript.rows.respondToPlan
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
@@ -203,8 +204,9 @@ internal fun fileNotDeliveredCopy(reason: String?, detail: String?): String = wh
 /**
  * The session screen, top to bottom: [SessionTopBar] (back, title,
  * workspace), the transcript (whose last line says what a
- * running turn is doing), the always-visible pending-permission bar, the
- * staged image-attachment strip, quick prompts, the [SendFailedBar] with
+ * running turn is doing), then either the [ApprovalDock] — while the session
+ * waits on a permission, a question or a plan — or the composer and what sits
+ * over it: the staged attachment strip, quick prompts, the [SendFailedBar] with
  * Retry, and the [Composer]: the text over one row of controls — attach,
  * the options chip (mode, model, effort, MCP servers: [SessionOptionsSheet]),
  * dictation and Send, which is Stop while a turn runs and nothing is typed.
@@ -507,6 +509,15 @@ fun SessionScreen(
         null
     }
 
+    // The card the session waits on takes the composer's place (the approval
+    // dock) until it is answered, or until the user chooses to write instead:
+    // that hides this one card, and the next one docks again.
+    val dockCard = remember(displayEntries, respondedCards, pendingPermission, session?.state) {
+        dockedCardOf(displayEntries, respondedCards, pendingPermission, session?.state)
+    }
+    var hiddenDock by remember(machine, sessionId) { mutableStateOf<String?>(null) }
+    val docked = dockCard?.takeIf { it.requestId != hiddenDock }
+
     fun send() {
         val text = draft.text.toString().trim()
         if (pendingFile != null) {
@@ -695,24 +706,16 @@ fun SessionScreen(
                 dispatch = ::dispatch,
                 modifier = Modifier.weight(1f),
                 turnStartedAt = epochMillisOf(session?.turnStartedAt),
+                dockedCard = docked?.requestId,
             )
 
-            pendingPermission?.let { pending ->
-                PendingPermissionBar(pending) { optionId ->
-                    dispatch(
-                        UniffiIntent.RespondPermission(
-                            machine = machine,
-                            sessionId = sessionId,
-                            requestId = pending.requestId,
-                            optionId = optionId,
-                        ),
-                    )
-                }
+            if (docked == null && dockCard != null) {
+                DockReturnBar(dockCard) { hiddenDock = null }
             }
 
             // Staged-attachment strip: thumbnail, name, size (or the literal
             // "uploading…" the device checks read) and the always-live remove.
-            pendingFile?.let { staged ->
+            pendingFile?.takeIf { docked == null }?.let { staged ->
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -757,7 +760,7 @@ fun SessionScreen(
                     }
                 }
             }
-            uploadError?.let { error ->
+            uploadError?.takeIf { docked == null }?.let { error ->
                 // Same banner placement and tone as the reference's
                 // `{uploadError && <div className={s.bannerError}>…</div>}`.
                 Text(
@@ -774,19 +777,20 @@ fun SessionScreen(
 
             // The command menu takes the quick prompts' place while it is open;
             // a pick leaves `/name ` in the draft for its arguments.
-            if (commandQuery != null) {
+            // While the dock holds the screen's foot, the composer's helpers wait.
+            if (docked == null && commandQuery != null) {
                 SlashCommandMenu(session?.commands, commandQuery) { command ->
                     draft.setDraft("/${command.name} ")
                     inputFocus.requestFocus()
                 }
-            } else {
+            } else if (docked == null) {
                 // Quick prompts (none: no strip); a tap puts the prompt in the draft.
                 QuickPromptStrip(quickPromptsView?.prompts.orEmpty(), ::insertPrompt)
             }
 
             // A failed send sits right above the controls, the same way the
             // running turn's line does, with the message it failed to deliver.
-            oldestFailed?.let { failed ->
+            oldestFailed?.takeIf { docked == null }?.let { failed ->
                 SendFailedBar(text = failed.text, failedCount = failedOutbox.size, onRetry = ::retryOldestFailed)
             }
 
@@ -865,30 +869,62 @@ fun SessionScreen(
                     onDismiss = { contextSheetOpen = false },
                 )
             }
-            Composer(
-                draft = draft,
-                placeholder = if (activeQuestion != null) "Type your answer…" else "Message…",
-                canAttach = canAttachFiles,
-                uploading = uploading,
-                canSend = (!draftBlank || pendingFile != null) && !uploading,
-                onStop = if (session?.state == "running") {
-                    { dispatch(UniffiIntent.Interrupt(machine = machine, sessionId = sessionId)) }
-                } else {
-                    null
-                },
-                onAttachPhoto = ::pickPhoto,
-                onAttachFile = ::pickFile,
-                onDictate = ::dictate,
-                onSend = ::send,
-                focusRequester = inputFocus,
-                onInputBounds = { tapArea.input = it },
-                options = {
-                    SessionOptionsChip(sessionOptions) { optionsSheetOpen = true }
-                },
-                mode = {
-                    SessionModeChip(sessionOptions, look.modeColor) { optionsSheetOpen = true }
-                },
-            )
+            if (docked != null) {
+                ApprovalDock(
+                    card = docked,
+                    onPermission = { optionId ->
+                        dispatch(
+                            UniffiIntent.RespondPermission(
+                                machine = machine,
+                                sessionId = sessionId,
+                                requestId = docked.requestId,
+                                optionId = optionId,
+                            ),
+                        )
+                    },
+                    onAnswer = { index, selected, text ->
+                        dispatch(
+                            UniffiIntent.AnswerQuestion(
+                                machine = machine,
+                                sessionId = sessionId,
+                                requestId = docked.requestId,
+                                index = index.toUInt(),
+                                selected = selected.map { it.toUInt() },
+                                text = text,
+                            ),
+                        )
+                    },
+                    onPlan = { optionId, feedback ->
+                        respondToPlan(::dispatch, machine, sessionId, docked.requestId, optionId, feedback)
+                    },
+                    onWriteInstead = if (docked is DockCard.Question) null else { { hiddenDock = docked.requestId } },
+                )
+            } else {
+                Composer(
+                    draft = draft,
+                    placeholder = if (activeQuestion != null) "Type your answer…" else "Message…",
+                    canAttach = canAttachFiles,
+                    uploading = uploading,
+                    canSend = (!draftBlank || pendingFile != null) && !uploading,
+                    onStop = if (session?.state == "running") {
+                        { dispatch(UniffiIntent.Interrupt(machine = machine, sessionId = sessionId)) }
+                    } else {
+                        null
+                    },
+                    onAttachPhoto = ::pickPhoto,
+                    onAttachFile = ::pickFile,
+                    onDictate = ::dictate,
+                    onSend = ::send,
+                    focusRequester = inputFocus,
+                    onInputBounds = { tapArea.input = it },
+                    options = {
+                        SessionOptionsChip(sessionOptions) { optionsSheetOpen = true }
+                    },
+                    mode = {
+                        SessionModeChip(sessionOptions, look.modeColor) { optionsSheetOpen = true }
+                    },
+                )
+            }
         }
     }
 }
@@ -957,7 +993,7 @@ internal fun appendToDraft(draft: String, fragment: String): String =
  * The session's single top bar: back, and what this session is and where it
  * works (title over the workspace path). The session's own state is not
  * repeated here: a running turn has the transcript's activity line, waiting
- * sessions have the permission bar or a question card, and a failed send
+ * sessions have the approval dock, and a failed send
  * has the [SendFailedBar], each with the control that answers it. The relay
  * link state lives on the sessions list.
  */
@@ -1053,52 +1089,6 @@ internal fun sessionCost(usd: Double): String? = when {
     usd < 0.01 -> "<$0.01"
     usd < 100.0 -> "$" + String.format(java.util.Locale.ROOT, "%.2f", usd)
     else -> "$" + String.format(java.util.Locale.ROOT, "%.0f", usd)
-}
-
-@Composable
-private fun PendingPermissionBar(pending: PendingPermissionSummary, onRespond: (optionId: String) -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .background(Tokens.Warn.copy(alpha = 0.12f))
-            .padding(horizontal = Tokens.Space2, vertical = Tokens.Space1),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Tokens.Space1),
-    ) {
-        val label = when {
-            pending.hook != null -> "${pending.hookPlugin ?: "A hook"} asks before ${pending.toolName} runs"
-            pending.isSubAgent -> "${pending.agentLabel ?: "Sub-agent"}: ${pending.toolName} needs permission"
-            else -> "${pending.toolName} needs permission"
-        }
-        // What the approval is actually for: a hook's own reason, else the
-        // call's title (the command, the path), else the agent's description.
-        val detail = pending.reason?.takeIf { pending.hook != null && it.isNotBlank() }
-            ?: pending.title.takeIf { it.isNotBlank() }
-            ?: pending.description.orEmpty()
-        Column(Modifier.weight(1f)) {
-            Text(label, color = Tokens.Text, fontSize = Tokens.TextSm, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (detail.isNotBlank() && detail != label) {
-                Text(
-                    detail,
-                    color = Tokens.TextMuted,
-                    fontSize = Tokens.TextXs,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        // The highest-stakes taps in the app: full-size buttons. The bar has
-        // room for the one-time choices; "always" options stay on the card.
-        pending.options.filter { it.kind == "allow_once" || it.kind == "reject_once" }.forEach { option ->
-            TextButton(onClick = { onRespond(option.id) }) {
-                Text(
-                    option.label,
-                    color = if (option.isReject) Tokens.Danger else Tokens.Success,
-                    fontSize = Tokens.TextSm,
-                )
-            }
-        }
-    }
 }
 
 // --- Compact model tag for the header badge (port of

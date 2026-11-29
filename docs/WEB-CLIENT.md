@@ -229,6 +229,15 @@ background task. The page lists every call rather than folding them into
 groups, so it has no group times. That logic is in `web/steps.js`, a script
 with no DOM of its own, loaded before `app.js`, so `node --test` can check it.
 
+The page has the phone's approval dock (`CLIENT.md`): while the session
+waits on a permission, a question or a plan, the card takes the composer's
+place with its choices, and the transcript's card shows "Answer below". The
+same rules choose the card, from the entries and the session's state in
+`sessions`; they are in `web/dock.js`, a script like `steps.js`, with the
+same half second in which a newly docked card takes no answer. The dock is
+built once per card, so the redraws that new output brings never drop a
+choice being made or words typed in it.
+
 ## Cost
 
 - No relay traffic, no NIP-44 and no event signing for a browser's copies: a
@@ -259,9 +268,10 @@ with no DOM of its own, loaded before `app.js`, so `node --test` can check it.
   such a bridge for a real browser: with `CODEDECK_WEB_HOLD=<file>` (and
   `CODEDECK_WEB_HOLD_PORT`, `CODEDECK_WEB_HOLD_SECS`) the phone approves
   every code written to `<file>`, so headless Chrome — or a person — can
-  drive the page. `the_page_times_tool_calls_as_the_phone_does` runs
-  `web/steps.test.mjs` under `node --test`: the step times against the cases
-  the phone's timing tests pin.
+  drive the page. `the_page_times_tool_calls_as_the_phone_does` and
+  `the_page_docks_the_card_the_phone_would` run `web/steps.test.mjs` and
+  `web/dock.test.mjs` under `node --test`: the step times and the docked card
+  against the cases the phone's tests pin.
 
 Later, optionally: signing as the real identity through a NIP-07 browser
 extension, for users who have one; a real certificate through Tailscale,

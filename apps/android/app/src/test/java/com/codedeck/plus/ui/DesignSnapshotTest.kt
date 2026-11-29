@@ -84,6 +84,11 @@ import com.codedeck.plus.ui.components.AgentLook
 import com.codedeck.plus.ui.components.LocalAgentLook
 import com.codedeck.plus.ui.session.SessionModeChip
 import com.codedeck.plus.ui.session.SessionOptions
+import com.codedeck.plus.ui.session.ApprovalDock
+import com.codedeck.plus.ui.session.DockCard
+import com.codedeck.plus.ui.session.DockReturnBar
+import com.codedeck.plus.ui.session.dockedCardOf
+import com.codedeck.plus.ui.transcript.PendingPermissionSummary
 
 /** Every page as the user sees it, from fixed data (see [DesignFixtures]). */
 private val pages: Map<String, @Composable () -> Unit> = linkedMapOf(
@@ -227,6 +232,11 @@ private val pages: Map<String, @Composable () -> Unit> = linkedMapOf(
             )
         }
     },
+    "session_dock_permission" to { DockedSession(DesignFixtures.waitingCards[3]) },
+    "session_dock_hook" to { DockedSession(DesignFixtures.waitingCards[4]) },
+    "session_dock_question" to { DockedSession(DesignFixtures.waitingCards[2]) },
+    "session_dock_plan" to { DockedSession(DesignFixtures.waitingCards[1], before = DesignFixtures.waitingCards[0]) },
+    "session_dock_hidden" to { DockedSession(DesignFixtures.waitingCards[3], hidden = true) },
     "transcript" to {
         // The first entries of the corpus, which the pinned-to-bottom session page scrolls past.
         TranscriptList(
@@ -537,6 +547,42 @@ private fun NewSession(look: AgentLook, options: SessionOptions, version: String
     }
 }
 
+/** A session waiting on [card]: the card in the transcript, and the
+ *  approval dock in the composer's place — or, [hidden], the composer with
+ *  the line that brings the dock back. */
+@Composable
+private fun DockedSession(card: DisplayEntry, before: DisplayEntry? = null, hidden: Boolean = false) = Styled(claudeLook) {
+    val entries = listOfNotNull(before, card)
+    val state = if (card is DisplayEntry.Question) "waiting_question" else "waiting_permission"
+    val pending = (card as? DisplayEntry.PermissionRequest)?.let {
+        PendingPermissionSummary(it.requestId, it.toolName, it.title, it.description, it.options, it.reason, it.hook, it.hookPlugin)
+    }
+    val dock = dockedCardOf(entries, emptySet(), pending, state)!!
+    Column(Modifier.background(Tokens.Bg)) {
+        SessionTopBar(
+            title = "Port the reducer", workspace = "/home/me/code/codedeck-plus", sessionState = state, onBack = {},
+            trailing = { ContextRing(42.0) {} },
+        )
+        TranscriptList(
+            displayEntries = entries, outboxItems = emptyList(), machine = workstation.pubkeyHex, sessionId = "s1",
+            syncState = "idle", contiguous = true, respondedCards = emptySet(), planApprovalChoices = emptyMap(), running = false,
+            activity = null, canStopTasks = false, dispatch = {}, modifier = Modifier.weight(1f),
+            dockedCard = if (hidden) null else dock.requestId,
+        )
+        if (hidden) {
+            DockReturnBar(dock) {}
+            Composer(
+                draft = TextFieldState(""), placeholder = "Message…", canAttach = true, uploading = false,
+                canSend = false, onStop = null, onAttachPhoto = {}, onAttachFile = {}, onDictate = {}, onSend = {},
+                options = { SessionOptionsChip(DesignFixtures.claudeOptions) {} },
+                mode = { SessionModeChip(DesignFixtures.claudeOptions, claudeLook.modeColor) {} },
+            )
+        } else {
+            ApprovalDock(dock, onPermission = {}, onAnswer = { _, _, _ -> }, onPlan = { _, _ -> }, onWriteInstead = if (dock is DockCard.Question) null else { {} })
+        }
+    }
+}
+
 private fun Paparazzi.page(name: String) = snapshot { CodeDeckTheme { pages.getValue(name)() } }
 
 /** The pages on a phone: what fits on one screen. */
@@ -565,6 +611,11 @@ class DesignSnapshotTest {
     @Test fun session_options_effort() = paparazzi.page("session_options_effort")
     @Test fun session_context() = paparazzi.page("session_context")
     @Test fun session_commands() = paparazzi.page("session_commands")
+    @Test fun session_dock_permission() = paparazzi.page("session_dock_permission")
+    @Test fun session_dock_hook() = paparazzi.page("session_dock_hook")
+    @Test fun session_dock_question() = paparazzi.page("session_dock_question")
+    @Test fun session_dock_plan() = paparazzi.page("session_dock_plan")
+    @Test fun session_dock_hidden() = paparazzi.page("session_dock_hidden")
     @Test fun transcript() = paparazzi.page("transcript")
     @Test fun transcript_plan() = paparazzi.page("transcript_plan")
     @Test fun transcript_cards() = paparazzi.page("transcript_cards")
