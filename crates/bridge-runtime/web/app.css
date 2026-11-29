@@ -188,6 +188,18 @@ button.small-btn { padding: 6px 14px; margin-top: 0; font-size: 14px; }
 .attachment button { padding: 4px 12px; font-size: 13px; }
 .session-view.dropping { border-color: var(--dim); }
 
+/* The approval dock, in the composer's place while the session waits on a card. */
+.dock { display: flex; flex-direction: column; gap: 10px; max-height: 45vh; padding: 12px 14px; border-top: 1px solid var(--busy); background: var(--raised); }
+.dock-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.dock-body { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; min-height: 0; }
+.dock-body textarea, .dock-body .other { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; width: 100%; resize: vertical; }
+.dock-subject { margin: 0; font-family: ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace; font-size: 13px; color: var(--dim); white-space: pre-wrap; word-break: break-word; }
+.dock-reason { border-left: 2px solid var(--busy); padding-left: 10px; }
+.dock-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.dock-standing, .dock-once { display: flex; flex-wrap: wrap; gap: 8px; }
+.dock-once { margin-left: auto; }
+.dock-return { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 14px; border-top: 1px solid var(--line); background: rgba(229, 180, 84, 0.12); }
+
 .toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--raised); border: 1px solid var(--line); border-radius: 12px; padding: 10px 16px; max-width: min(560px, calc(100vw - 32px)); }
 
 @media (max-width: 800px) {

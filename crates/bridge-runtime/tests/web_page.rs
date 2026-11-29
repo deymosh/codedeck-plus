@@ -13,8 +13,9 @@
 //! for `CODEDECK_WEB_HOLD_SECS` (default 300), so a real browser can be
 //! pointed at the page.
 //!
-//! `the_page_times_tool_calls_as_the_phone_does` runs the page's own script
-//! tests (`web/steps.test.mjs`) under `node --test`.
+//! `the_page_times_tool_calls_as_the_phone_does` and
+//! `the_page_docks_the_card_the_phone_would` run the page's own script tests
+//! (`web/steps.test.mjs`, `web/dock.test.mjs`) under `node --test`.
 
 mod support;
 
@@ -338,10 +339,9 @@ async fn a_browser_signed_in_by_the_phone_drives_a_session_over_its_signed_strea
         .await;
 }
 
-#[test]
-#[ignore = "needs node"]
-fn the_page_times_tool_calls_as_the_phone_does() {
-    let tests = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("web/steps.test.mjs");
+/// Runs one of the page's script tests (`web/<file>`) under `node --test`.
+fn page_script_tests(file: &str) {
+    let tests = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("web").join(file);
     let out = std::process::Command::new("node").arg("--test").arg(&tests).output().expect("node runs");
     assert!(
         out.status.success(),
@@ -350,6 +350,18 @@ fn the_page_times_tool_calls_as_the_phone_does() {
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
+}
+
+#[test]
+#[ignore = "needs node"]
+fn the_page_times_tool_calls_as_the_phone_does() {
+    page_script_tests("steps.test.mjs");
+}
+
+#[test]
+#[ignore = "needs node"]
+fn the_page_docks_the_card_the_phone_would() {
+    page_script_tests("dock.test.mjs");
 }
 
 #[tokio::test(flavor = "current_thread")]
