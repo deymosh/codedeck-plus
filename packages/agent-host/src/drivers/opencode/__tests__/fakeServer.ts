@@ -62,6 +62,13 @@
  *    `session.text.delta`/`ended`, `session.step.ended` (with the step's own
  *    `tokens`) and `session.execution.succeeded`; 2.1.4 does not send
  *    `session.idle` for that turn.
+ *  - `message.list({sessionID, type, order, limit})` pages a session's
+ *    messages; a later page is asked for with `cursor` alone — the server
+ *    refuses a cursor together with an `order` ("Cursor cannot be combined
+ *    with order"). `session.fork({sessionID, before})` returns a new
+ *    session holding the messages before the user message `before`
+ *    (probed on 2.4.2, 2026-11-30, with a fake-model conversation forked at
+ *    its first and its third prompt, paging one message at a time).
  *
  * The fake's own state, not a mock's return value, is what its methods read
  * and write, so a test can make calls in any order and see what a server
@@ -174,6 +181,9 @@ export interface FakeServerOptions {
   /** The session `session.get` answers, or one `session.create` made. A
    *  resumed id the fake does not know is `SessionNotFoundError`. */
   session?: Partial<SessionInfo>;
+  /** Each session's user messages, oldest first, for `message.list` and
+   *  `session.fork`. */
+  messages?: Record<string, Array<{ id: string; text: string }>>;
   /** The version `server.info` reports. */
   version?: string;
   /** Make `server.info` fail, as a server that cannot answer. */
@@ -205,6 +215,7 @@ export interface FakeOpenCodeServer {
     providers: Map<string, ProviderInfo>;
     models: Map<string, ModelInfo>;
     createdSessions: Map<string, SessionInfo>;
+    messages: Map<string, Array<{ id: string; text: string }>>;
     plugins: FakePlugin[];
     mcpConfig: Record<string, unknown>;
     mcp: Map<string, FakeMcpServer>;
@@ -375,6 +386,9 @@ export function fakeOpenCode(options: FakeServerOptions = {}): FakeOpenCodeServe
 
   const createdSessions = new Map<string, SessionInfo>();
   if (options.session?.id) createdSessions.set(options.session.id, options.session as SessionInfo);
+  const messages = new Map(Object.entries(options.messages ?? {}));
+  const notFound = (sessionID: string) =>
+    Object.assign(new Error(`Session not found: ${sessionID}`), { name: 'SessionNotFoundError' });
 
   const agents = (call: number): FakeAgentRow[] =>
     typeof options.agents === 'function' ? options.agents(call) : options.agents ?? OPENCODE_AGENTS_WITH_REVIEW;
@@ -460,6 +474,18 @@ export function fakeOpenCode(options: FakeServerOptions = {}): FakeOpenCodeServe
         if (!session) throw Object.assign(new Error(`Session not found: ${sessionID}`), { name: 'SessionNotFoundError' });
         return session;
       }),
+      fork: vi.fn(async ({ sessionID, before }: { sessionID: string; before?: string }) => {
+        const source = createdSessions.get(sessionID);
+        if (!source) throw notFound(sessionID);
+        const held = messages.get(sessionID) ?? [];
+        const cut = before === undefined ? held.length : held.findIndex((m) => m.id === before);
+        if (cut < 0) throw Object.assign(new Error(`Message not found: ${before}`), { name: 'MessageNotFoundError' });
+        const id = `${sessionID}_fork${createdSessions.size}`;
+        const copy = { ...source, id } as SessionInfo;
+        createdSessions.set(id, copy);
+        messages.set(id, held.slice(0, cut));
+        return copy;
+      }),
       remove: vi.fn(async () => undefined),
       update: vi.fn(async () => undefined),
       switchAgent: vi.fn(async () => undefined),
@@ -480,7 +506,20 @@ export function fakeOpenCode(options: FakeServerOptions = {}): FakeOpenCodeServe
       remove: vi.fn(async () => undefined),
     },
     permission: { reply: vi.fn(async () => undefined) },
-    message: { list: vi.fn(async () => ({ data: [], cursor: {} })) },
+    message: {
+      list: vi.fn(async (input: { sessionID: string; type?: string; order?: string; limit?: number; cursor?: string }) => {
+        if (input.cursor !== undefined && input.order !== undefined) {
+          throw Object.assign(new Error('Cursor cannot be combined with order'), { name: 'InvalidRequestError' });
+        }
+        // The fake's cursor is where the next page starts, with the first
+        // page's limit after it.
+        const [from, limit] = input.cursor ? input.cursor.split(':').map(Number) : [0, input.limit ?? 50];
+        const held = messages.get(input.sessionID) ?? [];
+        const page = held.slice(from, from! + limit!);
+        const next = from! + limit! < held.length ? `${from! + limit!}:${limit}` : undefined;
+        return { data: page.map((m) => ({ ...m, type: 'user' })), cursor: next ? { next } : {} };
+      }),
+    },
     command: { list: vi.fn(async () => ({ ...at, data: [] })) },
     mcp: {
       list: vi.fn(async () => ({
@@ -662,7 +701,7 @@ export function fakeOpenCode(options: FakeServerOptions = {}): FakeOpenCodeServe
 
   const server: FakeOpenCodeServer = {
     client: withOverrides as unknown as OpenCodeClient,
-    state: { providers, models, createdSessions, plugins, mcpConfig, mcp, integrations, credentials, signIns, events },
+    state: { providers, models, createdSessions, messages, plugins, mcpConfig, mcp, integrations, credentials, signIns, events },
     push: (event) => {
       events.push(event);
       wake();

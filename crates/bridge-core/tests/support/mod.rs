@@ -35,7 +35,7 @@ pub fn alpha() -> AgentInfo {
         default_mode: Some("ask".into()),
         default_effort: Some("high".into()),
         default_persona: None,
-        supports: AgentSupports { models: true, usage: true, providers: true, interrupt: true, commands: true, plugins: true, mcp: true, tasks: true, permission_rules: true, accounts: true, ..Default::default() },
+        supports: AgentSupports { models: true, usage: true, providers: true, interrupt: true, commands: true, plugins: true, mcp: true, tasks: true, permission_rules: true, accounts: true, fork: true, ..Default::default() },
         credentials: vec![CredentialSpec { id: "alpha_key".into(), label: "Alpha key".into(), env_var: Some("ALPHA_KEY".into()) }],
         unavailable_reason: None,
         install: Default::default(),

@@ -32,6 +32,7 @@ import type { Driver, DriverSession, SessionContext, SessionMcpState } from '../
 import type { ProviderHttp } from '../../sdk/net';
 import { OPENAI_API, checkToken, listModels } from '../../sdk/providerApi';
 import type { EndpointModel } from '../../sdk/providerModels';
+import { findForkPrompt, forkPointMissing } from '../../sdk/fork';
 import { redactSecrets } from '../../sdk/redact';
 import { now, PERMISSION_ALLOW, PERMISSION_DENY, toolLocations, unknownToolReporter } from '../../sdk/tools';
 import { truncateToolResult } from '../../sdk/transcript';
@@ -56,7 +57,7 @@ import type {
 import { PiAccounts } from './accounts';
 import { PiMcp } from './mcp';
 import { PiPlugins, piCliRunner, type PiCliRunner } from './plugins';
-import { buildPiEnv, piProviderToken } from './env';
+import { PI_PROVIDER_ENV, buildPiEnv, piProviderToken } from './env';
 import { PI_PERMISSION_PREFIX, bundledPiExtension, installPiExtension } from './extension';
 import { GATE } from './extension/gate';
 import {
@@ -294,7 +295,13 @@ export class PiSession implements DriverSession {
     // Read before the process starts: a change made while it boots may or
     // may not be in it, and is then reported as not loaded yet.
     this.mcpVersion = this.deps.mcp.version;
-    const command = piCommand(entry, this.arguments(extension));
+    // A fork's copy is made first, by a Pi of its own (`copyConversation`);
+    // the session then opens it as a resume opens its conversation.
+    const conversation = this.params.fork
+      ? await this.copyConversation(entry, this.params.fork)
+      : (this.params.resume ?? undefined);
+    if (this.ended) return;
+    const command = piCommand(entry, this.arguments(extension, conversation));
     this.rpc = new PiRpc({
       command: command.command,
       args: command.args,
@@ -340,11 +347,63 @@ export class PiSession implements DriverSession {
     for (const text of this.queuedPrompts.splice(0)) this.prompt(text);
   }
 
-  private arguments(extension: string): string[] {
+  /**
+   * The id of a copy of the source conversation cut before the prompt. Pi's
+   * `fork` of a user entry writes a new session file holding what came
+   * before that entry, leaves the source as it was, and turns the process
+   * onto the copy, which `get_state` then names.
+   *
+   * It runs in a Pi of its own, closed again once the copy is on disk: a
+   * fork inside the session's process reloads the extensions there, and the
+   * reloaded one finds the provider token's pipe already read (verified
+   * live on 1.7.0: the next turn had no key). This Pi runs no turn, so it
+   * is started bare: no extension, no model, no provider profile.
+   */
+  private async copyConversation(entry: string, point: NonNullable<StartSession['fork']>): Promise<string> {
+    const command = piCommand(entry, ['--mode', 'rpc', '--offline', '--session', point.from]);
+    const env = { ...this.env };
+    delete env[PI_PROVIDER_ENV];
+    let stderr = '';
+    const rpc = new PiRpc({
+      command: command.command,
+      args: command.args,
+      cwd: this.params.cwd,
+      env,
+      onEvent: () => {},
+      onUiRequest: () => {},
+      onExit: () => {},
+      onStderr: (raw) => {
+        stderr = this.safe(raw);
+        this.deps.log(`[pi] fork: ${stderr}`);
+      },
+      onBadLine: () => {},
+      ...(this.deps.spawnFn !== undefined ? { spawnFn: this.deps.spawnFn } : {}),
+    });
+    try {
+      const listed = recordOf(await rpc.request('get_fork_messages'));
+      const messages = Array.isArray(listed?.messages) ? listed.messages.map(recordOf) : [];
+      const at = findForkPrompt(messages, (m) => str(m?.text), point);
+      const entryId = str(messages[at]?.entryId);
+      if (at < 0 || entryId === undefined) throw new Error(forkPointMissing(point));
+      const forked = recordOf(await rpc.request('fork', { entryId }));
+      if (forked?.cancelled === true) throw new Error('Could not fork: a Pi extension refused it.');
+      const copy = str(recordOf(await rpc.request('get_state'))?.sessionId);
+      if (copy === undefined || copy === point.from) throw new Error('Could not fork: Pi did not say which conversation the copy is.');
+      return copy;
+    } catch (error) {
+      const why = error instanceof Error ? error.message : String(error);
+      // Pi exiting at once is Pi refusing the source; its own line says why.
+      throw new Error(why.startsWith('Pi exited') && stderr ? `Could not fork: ${stderr}` : why);
+    } finally {
+      await rpc.close();
+    }
+  }
+
+  private arguments(extension: string, conversation: string | undefined): string[] {
     const args = ['--mode', 'rpc', '--offline', '-e', extension];
     const tools = piExtraTools(this.deps.home, this.env);
     if (tools.length > 0) args.push('--tools', tools.join(','));
-    if (this.params.resume) args.push('--session', this.params.resume);
+    if (conversation) args.push('--session', conversation);
     const model = this.params.model?.trim();
     if (model) args.push('--model', this.modelArgument(model));
     const effort = this.params.effort?.trim();
@@ -1232,6 +1291,8 @@ export class PiDriver implements Driver {
         interrupt: true,
         // Pi's `steer` lands the message after the running tool calls.
         steer: true,
+        // RPC `fork` turns a session onto a copy cut before a user entry.
+        fork: true,
         commands: true,
         accounts: true,
         plugins: true,

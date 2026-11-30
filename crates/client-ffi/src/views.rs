@@ -445,6 +445,10 @@ pub struct UniffiAgent {
     /// to send one is to queue it behind the turn.
     #[uniffi(default = false)]
     pub supports_steer: bool,
+    /// A session can be forked at any of its prompts; without it only at
+    /// the first (a fresh start with the same settings).
+    #[uniffi(default = false)]
+    pub supports_fork: bool,
     pub supports_commands: bool,
     pub supports_plugins: bool,
     pub supports_mcp: bool,
@@ -605,6 +609,7 @@ fn to_uniffi_agent(a: &AgentDescriptor, action: Option<&AgentActionState>, style
         supports_provider_models: a.supports.provider_models,
         supports_interrupt: a.supports.interrupt,
         supports_steer: a.supports.steer,
+        supports_fork: a.supports.fork,
         supports_commands: a.supports.commands,
         supports_plugins: a.supports.plugins,
         supports_mcp: a.supports.mcp,

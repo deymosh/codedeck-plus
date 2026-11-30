@@ -91,6 +91,9 @@ pub(crate) struct Runner {
     /// record: a persona the agent does not have leaves it on its default,
     /// and only the agent can say which one that is.
     pub pending_persona: Option<String>,
+    /// The conversation a `fork-session` starts on, until the agent has
+    /// reported the copy it made: a host restart before that forks again.
+    pub fork: Option<agent_protocol::ForkPoint>,
 }
 
 impl Runner {
@@ -113,6 +116,7 @@ impl Runner {
             base_head: None,
             parts: BTreeMap::new(),
             pending_persona: None,
+            fork: None,
         }
     }
 

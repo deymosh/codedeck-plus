@@ -12,7 +12,13 @@
  *   node tools/live-probe.mjs --host dist/main.js --agent opencode \
  *     [--prompt TEXT]… [--mode MODE] [--model ID] [--effort ID] [--persona ID] [--cwd DIR] \
  *     [--timeout SECONDS] [--log PATH] [--fake-model] [--idles N] \
- *     [--linger SECONDS]
+ *     [--linger SECONDS] [--fork N --after TEXT…]
+ *
+ * `--fork N` then forks the session at its prompt N (0 = the first `--prompt`)
+ * the way the bridge does — a second session started with `fork` naming the
+ * first one's conversation and that prompt — and sends each `--after` there.
+ * With `--fake-model --dump DIR` the request of an `--after` prompt shows
+ * which part of the conversation the copy kept.
  *
  * Every frame is echoed as one line (JSON for anything it does not render),
  * so the output is greppable and a tail of --log shows the same thing live.
@@ -145,7 +151,7 @@ function fakeModelSession(agent, url) {
 /** `--flag value` and repeated `--prompt`: the whole surface, parsed here so
  *  the shell has nothing to quote. */
 function parseArgs(argv) {
-  const args = { prompts: [], timeout: 300 };
+  const args = { prompts: [], after: [], timeout: 300 };
   for (let i = 0; i < argv.length; i += 1) {
     const name = argv[i];
     if (!name.startsWith('--')) throw new Error(`unexpected argument: ${name}`);
@@ -158,7 +164,8 @@ function parseArgs(argv) {
     if (value === undefined || value.startsWith('--')) throw new Error(`${name} needs a value`);
     i += 1;
     if (key === 'prompt') args.prompts.push(value);
-    else if (key === 'timeout' || key === 'idles' || key === 'linger') args[key] = Number(value);
+    else if (key === 'after') args.after.push(value);
+    else if (key === 'timeout' || key === 'idles' || key === 'linger' || key === 'fork') args[key] = Number(value);
     else args[key] = value;
   }
   return args;
@@ -281,6 +288,10 @@ async function main() {
   // it as `--session-id`, which the CLI rejects unless it is one) and because
   // it is what the bridge sends: bridge-runtime's own ids are v4 UUIDs.
   const sessionId = randomUUID();
+  /** The session whose events are arriving, and each one's conversation id,
+   *  for `--fork`. */
+  let currentSession = sessionId;
+  const nativeIds = new Map();
   /** Set once the probe is done with the host, so the SIGTERM it sends to
    *  stop it is not read back as the host dying on its own. */
   let finished = false;
@@ -408,7 +419,10 @@ async function main() {
         if (event.title) parts.push(`title=${JSON.stringify(event.title)}`);
         if (event.contextWindow != null) parts.push(`window=${event.contextWindow}`);
         if (event.contextPercentage != null) parts.push(`context=${event.contextPercentage}%`);
-        if (event.nativeSessionId) parts.push(`native=${event.nativeSessionId}`);
+        if (event.nativeSessionId) {
+          parts.push(`native=${event.nativeSessionId}`);
+          nativeIds.set(currentSession, event.nativeSessionId);
+        }
         say(`info: ${parts.join(' ')}`);
         break;
       }
@@ -582,12 +596,51 @@ async function main() {
     }
 
     const idles = Math.max(1, args.idles ?? 1);
-    for (const prompt of prompts) {
-      say(`> ${prompt}`);
-      let seen = 0;
-      const done = waitFor('the turn to end', (value) => value.type === 'turn' && value.state === 'idle' && (seen += 1) >= idles);
-      await send('prompt', { sessionId, text: prompt });
-      await done;
+    const run = async (id, list) => {
+      for (const prompt of list) {
+        say(`> ${prompt}`);
+        let seen = 0;
+        const done = waitFor('the turn to end', (value) => value.type === 'turn' && value.state === 'idle' && (seen += 1) >= idles);
+        await send('prompt', { sessionId: id, text: prompt });
+        await done;
+      }
+    };
+    await run(sessionId, prompts);
+
+    if (args.fork !== undefined) {
+      const text = prompts[args.fork];
+      const from = nativeIds.get(sessionId);
+      if (text === undefined || !from) {
+        say(`!! --fork ${args.fork}: ${text === undefined ? 'no such prompt' : 'the session never reported its conversation id'}`);
+        failed = true;
+        return finish(1);
+      }
+      const occurrence = prompts.slice(0, args.fork).filter((p) => p === text).length;
+      await send('end-session', { sessionId });
+      const forkId = randomUUID();
+      currentSession = forkId;
+      say(`fork: at prompt ${args.fork} (${JSON.stringify(text)}, occurrence ${occurrence}) of ${from}`);
+      await send('start-session', {
+        sessionId: forkId,
+        agent: args.agent,
+        cwd,
+        ...(args.mode ? { mode: args.mode } : {}),
+        ...(model ? { model } : {}),
+        ...(args.effort ? { effort: args.effort } : {}),
+        ...(fakeSession?.provider ? { provider: fakeSession.provider } : {}),
+        fork: { from, text, occurrence },
+      });
+      if (failed) {
+        say('!! the fork could not be started — see the error above');
+        return finish(1);
+      }
+      await waitFor('the fork to be ready', (value) => value.type === 'ready');
+      await run(forkId, args.after);
+      const copy = nativeIds.get(forkId);
+      say(`fork: the copy is ${copy ?? '(never reported)'}${copy === from ? ' — the SOURCE id, not a copy' : ''}`);
+      if (!copy || copy === from) failed = true;
+      await send('end-session', { sessionId: forkId });
+      return finish(failed ? 1 : 0);
     }
 
     if (args.linger > 0) {

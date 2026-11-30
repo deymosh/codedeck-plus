@@ -6,14 +6,18 @@
  *   question             ask one multiple-choice question, report the answer
  *   plan                 propose a plan and ask for approval; an approving
  *                        option switches the session to that mode
+ *   history              list the prompts this conversation received before
  *   crash                end with an error
  *   exit                 end normally
  *   anything else        echoed back
  *
  * Starting with `resume: "lost"` ends at once with `resumeLost`, like an
- * agent whose conversation is gone.
+ * agent whose conversation is gone. A `fork` copies the prompts its source
+ * conversation received before the named one (this host process remembers
+ * them), and ends with an error when that prompt is not there.
  */
 import type { Driver, DriverSession, McpManager, McpState, PluginManager, PluginState, SessionContext, SessionMcpState } from '../../sdk/driver';
+import { findForkPrompt, forkPointMissing } from '../../sdk/fork';
 import { serverInfo } from '../../sdk/mcp';
 import { now, PERMISSION_ALLOW, PERMISSION_DENY } from '../../sdk/tools';
 import type {
@@ -33,6 +37,9 @@ import type {
 
 export const FAKE_AGENT_ID = 'fake';
 
+/** Each conversation's prompts, by its id, for `fork`. */
+const conversations = new Map<string, string[]>();
+
 const MODES = [
   { id: 'default', label: 'Ask' },
   { id: 'plan', label: 'Plan' },
@@ -43,6 +50,7 @@ class FakeSession implements DriverSession {
   private turn = 0;
   private ended = false;
   private mode: string;
+  private readonly prompts: string[];
 
   /** Servers switched off in this session. */
   private readonly mcpOff = new Set<string>();
@@ -54,12 +62,28 @@ class FakeSession implements DriverSession {
   ) {
     this.mode = params.mode ?? 'default';
     if (params.resume === 'lost') {
+      this.prompts = [];
       queueMicrotask(() => this.finish('the conversation to resume is gone', true));
       return;
     }
+    let conversation = params.resume ?? `fake-${ctx.sessionId}`;
+    if (params.fork) {
+      const source = conversations.get(params.fork.from) ?? [];
+      const at = findForkPrompt(source, (p) => p, params.fork);
+      if (at < 0) {
+        this.prompts = [];
+        const why = forkPointMissing(params.fork);
+        queueMicrotask(() => this.finish(why));
+        return;
+      }
+      conversation = `fake-fork-${ctx.sessionId}`;
+      conversations.set(conversation, source.slice(0, at));
+    }
+    this.prompts = conversations.get(conversation) ?? [];
+    conversations.set(conversation, this.prompts);
     ctx.emit({
       type: 'info',
-      nativeSessionId: params.resume ?? `fake-${ctx.sessionId}`,
+      nativeSessionId: conversation,
       model: params.model ?? 'fake-model',
       mode: this.mode,
     });
@@ -68,6 +92,7 @@ class FakeSession implements DriverSession {
 
   prompt(text: string): void {
     if (this.ended) return;
+    this.prompts.push(text);
     void this.run(text.trim()).catch((err) => this.finish(String(err)));
   }
 
@@ -115,6 +140,10 @@ class FakeSession implements DriverSession {
       case 'exit':
         this.finish();
         return;
+      case 'history':
+        // What this conversation holds, so a test can see what a fork kept.
+        this.say(`history: ${this.prompts.slice(0, -1).join(' | ')}`);
+        break;
       default:
         this.say(`echo: ${text}`);
     }
@@ -256,7 +285,7 @@ export class FakeDriver implements Driver {
       ],
       defaultMode: 'default',
       defaultPersona: 'build',
-      supports: { models: true, usage: true, providers: false, interrupt: true, steer: true, commands: true, plugins: true, mcp: true, tasks: false, personas: true },
+      supports: { models: true, usage: true, providers: false, interrupt: true, steer: true, fork: true, commands: true, plugins: true, mcp: true, tasks: false, personas: true },
       credentials: [{ id: 'fake_token', label: 'Fake token', envVar: 'FAKE_AGENT_TOKEN' }],
     };
   }

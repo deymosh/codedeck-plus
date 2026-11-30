@@ -293,6 +293,20 @@ where the list follows new output, so they take no room there. The
 navigator is the phone's own: it works from the rows already on screen and
 sends nothing.
 
+**Fork from a prompt.** In the Prompts sheet each prompt already in the
+transcript carries a fork action: `fork-session` asks the machine for a new
+session holding the conversation before that prompt (the agent's own copy
+of it, and the transcript up to there). The app goes back to the sessions
+list, where the fork's card waits as a new session's does, and opens it
+once ready with the prompt back in the composer, to be edited and sent.
+Every prompt can be forked when the agent copies conversations
+(`supportsFork`), otherwise only the first, which needs no copy (a fresh
+start with the same settings); while the turn runs none can, and the sheet
+says so. The working tree is not copied: both sessions work in the same
+directory. The sheet is the one place for it, since a long press on a
+message selects its text. The page offers the same under each prompt
+("Fork from here", `app.js`).
+
 While a session waits on the user, the **approval dock** takes the
 composer's place (`ui/session/ApprovalDock.kt`): the card it waits on, with
 what it is about and every choice, while the card in the transcript shows

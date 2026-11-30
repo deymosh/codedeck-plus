@@ -211,4 +211,10 @@ export class TestModeSdkFacade implements SdkFacade {
     return [{ id: 'test-mode', label: 'Test Mode' }];
   }
   async deleteSession(): Promise<void> {}
+  async sessionMessages(): Promise<[]> {
+    return [];
+  }
+  async forkSession(): Promise<string> {
+    throw new Error('test mode keeps no conversations to fork');
+  }
 }

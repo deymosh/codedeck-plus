@@ -51,7 +51,8 @@ import { deepseekUpdateToEntries, type ToolCallMemory } from './adapter';
 import { selectChoices, type Choice } from '../../acp/options';
 import { AcpSession, type AcpSessionDeps, type AcpSessionRegistry } from '../../acp/session';
 import { DEEPSEEK_API_KEY_CREDENTIAL, DEEPSEEK_API_KEY_ENV, DEEPSEEK_BASE_URL_ENV, buildDeepSeekEnv } from './env';
-import { askPlugin, listSessionCommands, runSessionCommand, steerSession } from './bridge';
+import { askPlugin, forkAt, forkPrompts, listSessionCommands, NOT_LIVE, runSessionCommand, steerSession } from './bridge';
+import { findForkPrompt, forkPointMissing } from '../../sdk/fork';
 import { HARNESS_PLUGIN, installHarnessPlugin, QUESTION_MARKER } from './plugin';
 import { ASK_USER_TOOL, installProfileTools } from './profileTools';
 import { parseQuestionLine, planReviewOf, toAnswerItems, toQuestionSpecs, type PlanReview, type PushedQuestionLine } from './questions';
@@ -187,6 +188,40 @@ export class DeepSeekSession extends AcpSession<DeepSeekChannel, DeepSeekProcess
   }
 
   // --- the ACP base's hooks ---
+
+  /**
+   * A copy of a conversation, made by the harness's session store through
+   * this bridge's plugin (ACP has no fork): the plugin lists the source's
+   * prompts, each with the end of the turn before it, and copies the events
+   * through that into a new session on disk, which the base then resumes. A
+   * source this process does not hold live is resumed first, so the store
+   * has it.
+   */
+  protected override async forkConversation(point: NonNullable<StartSession['fork']>): Promise<string | null> {
+    const socket = this.bridgeSocket;
+    if (socket === undefined) throw new Error('Could not fork: the command bridge is not running.');
+    let listed = await forkPrompts(socket, point.from, this.ctx.log);
+    let opened = false;
+    if (listed?.error === NOT_LIVE) {
+      await this.client.request('session/resume', { sessionId: point.from, cwd: this.cwd, mcpServers: [] });
+      opened = true;
+      listed = await forkPrompts(socket, point.from, this.ctx.log);
+    }
+    try {
+      if (!listed?.ok) throw new Error(`Could not fork: ${listed?.error ?? 'the command bridge is not answering'}.`);
+      const prompts = listed.prompts ?? [];
+      const at = findForkPrompt(prompts, (p) => p.text, point);
+      if (at < 0) throw new Error(forkPointMissing(point));
+      const through = prompts[at]!.through;
+      // No turn before the prompt: nothing to copy.
+      if (through < 0) return null;
+      return await forkAt(socket, point.from, through, this.ctx.log);
+    } finally {
+      // Closed again: a session the harness holds live it refuses to resume,
+      // and the source's own session may be resumed in this process later.
+      if (opened) await this.client.request('session/close', { sessionId: point.from }).catch(() => {});
+    }
+  }
 
   protected override buildEnv(params: StartSession): Record<string, string> {
     // Built as the session is constructed, not in `init`: a provider profile
@@ -687,6 +722,8 @@ export class DeepSeekDriver implements Driver {
         interrupt: true,
         // The harness's own steering takes it into the running turn (see `steer`).
         steer: true,
+        // The session store copies a conversation, through the plugin (`forkConversation`).
+        fork: true,
         // Through the plugin this driver installs into the profile
         // (plugin.ts): the harness's command registry is reachable from
         // inside its process, never over ACP.

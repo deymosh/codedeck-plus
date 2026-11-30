@@ -153,6 +153,57 @@ describe('OpenCode session lifecycle', () => {
   });
 });
 
+describe('OpenCode forking a conversation', () => {
+  const META = '\n\n<!-- emit-session-meta: … -->';
+  const conversation = () =>
+    fakeOpenCode({
+      holdStream: true,
+      session: { id: 'ses_src' },
+      messages: {
+        ses_src: [
+          { id: 'msg_1', text: `alpha one${META}` },
+          { id: 'msg_2', text: 'beta two' },
+          { id: 'msg_3', text: 'beta two' },
+        ],
+      },
+    });
+
+  it('runs on a copy cut before the prompt, found on any page, and leaves the source alone', async () => {
+    const server = conversation();
+    // One message per page, as the live probe paged.
+    const list = server.client.message.list;
+    server.client.message.list = vi.fn((input: Parameters<typeof list>[0]) =>
+      list(input.cursor ? input : { ...input, limit: 1 }),
+    ) as unknown as typeof list;
+    const ctx = start(server.client, { fork: { from: 'ses_src', text: 'beta two', occurrence: 1 } });
+    await ctx.waitFor((e) => e.type === 'ready');
+
+    expect(server.client.session.fork).toHaveBeenCalledWith({ sessionID: 'ses_src', before: 'msg_3' });
+    const copy = (server.client.session.fork as ReturnType<typeof vi.fn>).mock.results[0]!.value as Promise<{ id: string }>;
+    const copyId = (await copy).id;
+    expect(ctx.events).toContainEqual(expect.objectContaining({ type: 'info', nativeSessionId: copyId }));
+    expect(copyId).not.toBe('ses_src');
+    expect(server.state.messages.get(copyId)!.map((m) => m.id)).toEqual(['msg_1', 'msg_2']);
+    expect(server.state.messages.get('ses_src')).toHaveLength(3);
+    expect(server.client.session.create).not.toHaveBeenCalled();
+  });
+
+  it('matches the first prompt under the request the bridge appended to it', async () => {
+    const server = conversation();
+    const ctx = start(server.client, { fork: { from: 'ses_src', text: 'alpha one', occurrence: 0 } });
+    await ctx.waitFor((e) => e.type === 'ready');
+    expect(server.client.session.fork).toHaveBeenCalledWith({ sessionID: 'ses_src', before: 'msg_1' });
+  });
+
+  it('ends with an error when the conversation has no such prompt', async () => {
+    const server = conversation();
+    const ctx = start(server.client, { fork: { from: 'ses_src', text: 'beta two', occurrence: 2 } });
+    expect(await ctx.ended()).toMatchObject({ type: 'ended', error: expect.stringMatching(/no message "beta two" to fork from/) });
+    expect(server.client.session.fork).not.toHaveBeenCalled();
+    expect(server.client.session.create).not.toHaveBeenCalled();
+  });
+});
+
 describe('OpenCode resuming a conversation', () => {
   /** The session_restart notices the session reported. */
   const notices = (ctx: ReturnType<typeof start>) =>

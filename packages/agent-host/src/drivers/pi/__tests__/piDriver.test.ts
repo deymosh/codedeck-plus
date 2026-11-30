@@ -24,7 +24,7 @@ interface Harness {
   session?: DriverSession;
 }
 
-function withDriver(options: { fake?: FakePiOptions; killTree?: (pid: number) => void } = {}): Harness {
+function withDriver(options: { fake?: FakePiOptions; forker?: FakePi; killTree?: (pid: number) => void } = {}): Harness {
   const root = mkdtempSync(path.join(tmpdir(), 'codedeck-pi-'));
   const home = path.join(root, 'home');
   const cli = path.join(root, 'pi.js');
@@ -44,6 +44,8 @@ function withDriver(options: { fake?: FakePiOptions; killTree?: (pid: number) =>
     baseEnv: {},
     spawnFn: ((command: string, args: string[], opts: { env: Record<string, string>; cwd: string; stdio: string[] }) => {
       spawns.push({ command, args, env: opts.env, cwd: opts.cwd, stdio: opts.stdio });
+      // The bare Pi a fork makes its copy with: no extension.
+      if (options.forker && !args.includes('-e')) return options.forker.child;
       return fake.child;
     }) as never,
     ...(options.killTree ? { killTree: options.killTree } : {}),
@@ -92,6 +94,7 @@ describe('PiDriver.info', () => {
       providers: true,
       interrupt: true,
       steer: true,
+      fork: true,
       commands: true,
       accounts: true,
       plugins: true,
@@ -148,6 +151,37 @@ describe('PiSession startup', () => {
     const ctx = start(h, { resume: 'gone' });
     const ended = await ctx.ended();
     expect(ended).toMatchObject({ resumeLost: true, error: expect.stringContaining('No session found') });
+  });
+
+  it('forks in a bare Pi of its own, then opens the copy as a resume does', async () => {
+    const forker = new FakePi({
+      sessionId: 'pi-src',
+      forkMessages: [
+        { entryId: 'e1', text: 'alpha one\n\n<!-- emit-session-meta: … -->' },
+        { entryId: 'e2', text: 'beta two' },
+      ],
+      forkedSessionId: 'pi-copy',
+    });
+    const h = withDriver({ forker, fake: { sessionId: 'pi-copy' } });
+    const ctx = await ready(h, { fork: { from: 'pi-src', text: 'beta two', occurrence: 0 }, provider: undefined });
+    expect(forker.commands.map((c) => c.type)).toEqual(['get_fork_messages', 'fork', 'get_state']);
+    expect(forker.commands[1]).toMatchObject({ entryId: 'e2' });
+    const [fork, session] = h.spawns;
+    expect(fork!.args.slice(-2)).toEqual(['--session', 'pi-src']);
+    expect(fork!.args).not.toContain('--model');
+    expect(fork!.stdio).toHaveLength(3);
+    expect(session!.args[session!.args.indexOf('--session') + 1]).toBe('pi-copy');
+    expect(ctx.events).toContainEqual(expect.objectContaining({ type: 'info', nativeSessionId: 'pi-copy' }));
+  });
+
+  it('ends with an error, never resumeLost, when the prompt is not in the conversation', async () => {
+    const forker = new FakePi({ forkMessages: [{ entryId: 'e1', text: 'alpha one' }] });
+    const h = withDriver({ forker });
+    const ctx = start(h, { fork: { from: 'pi-src', text: 'beta two', occurrence: 0 } });
+    const ended = await ctx.ended();
+    expect(ended).toMatchObject({ error: expect.stringMatching(/no message "beta two" to fork from/) });
+    expect(ended).not.toHaveProperty('resumeLost');
+    expect(h.spawns).toHaveLength(1);
   });
 
   it('keeps a resumed conversation when Pi fails to start for any other reason', async () => {

@@ -19,6 +19,7 @@
  *    reports a diff as the permission request's own content, not with the
  *    result, and its completed call carries text only.
  */
+import * as path from 'node:path';
 import type { RequestPermissionRequest, RequestPermissionResponse, SessionConfigOption, SessionUpdate } from '@agentclientprotocol/sdk';
 import type { Driver, DriverSession, PluginManager, SessionContext, SessionMcpState } from '../../sdk/driver';
 import type { ProviderHttp } from '../../sdk/net';
@@ -46,6 +47,7 @@ import { ConfigVersion, type AcpProcessEvents } from '../../acp/runtime';
 import type { ToolCallMemory } from '../../acp/adapter';
 import { MAX_DIFF_LINES, toDiffLines } from '../../sdk/transcript';
 import { qwenUpdateToEntries } from './adapter';
+import { qwenForkCopy } from './fork';
 import { deleteQwenConversation } from './conversations';
 import { QwenMcp } from './mcp';
 import { mergeQwenSettings, qwenProviderEnv, qwenSettingsKey, QwenSettingsFile } from './settings';
@@ -118,6 +120,17 @@ interface QwenSessionDeps extends AcpSessionDeps<undefined, AcpProcessEvents> {
 }
 
 export class QwenSession extends AcpSession<undefined, AcpProcessEvents, QwenSessionDeps> {
+  /** Qwen Code's branch of a conversation (fork.ts). A source this process
+   *  does not have open is opened first, and stays open: nothing here can
+   *  tell whether another session of the process uses it too. */
+  protected override forkConversation(point: NonNullable<StartSession['fork']>): Promise<string | null> {
+    const ext = (method: string, params: Record<string, unknown>) => this.client.extRequest(method, params);
+    const load = async () => {
+      await this.client.request('session/resume', { sessionId: point.from, cwd: this.cwd, mcpServers: [] });
+    };
+    return qwenForkCopy(ext, load, point, this.cwd);
+  }
+
   /**
    * The session's MCP servers. Qwen Code loads them as its process starts,
    * so this reports what the running process has: a server switched off is
@@ -657,6 +670,8 @@ export class QwenDriver implements Driver {
         interrupt: true,
         // Qwen Code drains messages sent mid-turn into the running turn (see `steer`).
         steer: true,
+        // `qwen/control/session/branch` copies a conversation up to a turn (fork.ts).
+        fork: true,
         commands: true,
         plugins: true,
         mcp: true,
@@ -683,7 +698,7 @@ export class QwenDriver implements Driver {
         `${QWEN_LABEL} has no AI provider on this machine — add an OpenAI-compatible provider profile for it, then start the session again.`,
       );
     }
-    return new QwenSession(params, ctx, {
+    return new QwenSession({ ...params, cwd: qwenCwd(params.cwd) }, ctx, {
       runtime: this.options.runtime,
       baseEnv: this.options.baseEnv ?? process.env,
       providers: () => this.providers,
@@ -866,4 +881,16 @@ function str(value: unknown): string {
 
 function reason(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * The session's directory as Qwen Code stores it. Qwen writes a
+ * conversation's directory as Windows spells it (`C:\w\app`) and later
+ * opens a conversation from disk only for that same string, so one started
+ * under `C:/w/app` could not be resumed once its process had gone (0.28.7:
+ * `Resource not found`). A Windows drive path is therefore handed over with
+ * Windows's separators; any other path is left as it is.
+ */
+export function qwenCwd(cwd: string): string {
+  return /^[A-Za-z]:[\\/]/.test(cwd) ? path.win32.normalize(cwd) : cwd;
 }

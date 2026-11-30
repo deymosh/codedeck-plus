@@ -55,8 +55,10 @@ import {
   type SdkPermissionUpdate,
   type SdkSessionHandle,
   type SdkSessionOptions,
+  type SdkStoredMessage,
   type SdkSystemMessage,
 } from './facade';
+import { findForkPrompt, forkPointMissing } from '../../sdk/fork';
 import { ClaudeMcp } from './mcp';
 import { ClaudePlugins, execCli, hookPluginOf, type CliRunner, type LoadedPlugin } from './plugins';
 import { contextBreakdown } from './context';
@@ -198,7 +200,8 @@ export class ClaudeSession implements DriverSession {
   private readonly translate: TranslateContext;
   /** Told a tool name no agent's table lists, which the log then carries. */
   private readonly reportUnknownTool: (toolName: string) => void;
-  private readonly resumeTarget: string | null;
+  /** The conversation the query continues; a fork's copy once it is made. */
+  private resumeTarget: string | null;
   /** Every credential value this session was handed. The SDK's errors carry
    *  the CLI's stderr tail, which can quote the environment it ran in, so
    *  these are removed from anything the session logs or reports. */
@@ -280,6 +283,15 @@ export class ClaudeSession implements DriverSession {
   start(): void {
     const env = buildClaudeEnv(this.params);
     const claudePath = this.options.claudePath;
+    if (this.params.fork) {
+      const fork = this.params.fork;
+      void (async () => {
+        this.resumeTarget = await this.copyConversation(fork);
+        const resolved = await claudePath;
+        if (!this.ended) this.spawn(env, resolved);
+      })().catch((err: unknown) => this.finish(err instanceof Error ? err.message : String(err)));
+      return;
+    }
     if (typeof claudePath === 'object') {
       claudePath.then(
         (resolved) => {
@@ -290,6 +302,23 @@ export class ClaudeSession implements DriverSession {
     } else {
       this.spawn(env, claudePath);
     }
+  }
+
+  /**
+   * The copy a fork runs on: the conversation up to the message before the
+   * prompt (`forkSession` keeps the message it is given). The prompt is
+   * found among the user's own messages — a user message that carries tool
+   * results is the SDK's, not a prompt. At the first prompt there is nothing
+   * to copy, so the session starts a conversation of its own (null).
+   */
+  private async copyConversation(fork: NonNullable<StartSession['fork']>): Promise<string | null> {
+    const messages = await this.options.facade.sessionMessages(fork.from, this.params.cwd);
+    const at = findForkPrompt(messages, promptText, fork);
+    if (at < 0) throw new Error(forkPointMissing(fork));
+    if (at === 0) return null;
+    const copy = await this.options.facade.forkSession(fork.from, this.params.cwd, messages[at - 1]!.uuid);
+    this.ctx.log(`[claude] forked ${fork.from} before its prompt into ${copy}`);
+    return copy;
   }
 
   private spawn(env: ReturnType<typeof buildClaudeEnv>, claudePath: string | undefined): void {
@@ -896,6 +925,8 @@ export class ClaudeDriver implements Driver {
         interrupt: true,
         // Claude Code folds a message pushed mid-turn into the turn between tool rounds.
         steer: true,
+        // `forkSession` copies a stored conversation up to a message.
+        fork: true,
         commands: true,
         plugins: this.plugins !== undefined,
         mcp: this.mcp !== undefined,
@@ -1006,4 +1037,16 @@ export function hookAskOf(msg: SdkMessage): HookAsk | undefined {
 /** `text` without terminal escapes, trimmed. */
 function plainText(text: string): string {
   return text.replace(/\u001b\[[0-9;?]*[ -\/]*[@-~]/g, '').trim();
+}
+
+/** A stored message's text when it is a prompt the user sent, else undefined. */
+function promptText(message: SdkStoredMessage): string | undefined {
+  if (message.type !== 'user' || message.parent_tool_use_id !== null) return undefined;
+  const content = (message.message as { content?: unknown } | null)?.content;
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return undefined;
+  const blocks = content as Array<{ type?: unknown; text?: unknown }>;
+  if (blocks.some((b) => b.type === 'tool_result')) return undefined;
+  const texts = blocks.filter((b) => b.type === 'text' && typeof b.text === 'string').map((b) => b.text as string);
+  return texts.length > 0 ? texts.join('\n') : undefined;
 }

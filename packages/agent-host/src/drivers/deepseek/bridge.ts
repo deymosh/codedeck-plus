@@ -54,6 +54,29 @@ export interface Reply {
   result?: { kind: string; text?: string };
   /** For `steer`: whether a running turn took the message. */
   steered?: boolean;
+  /** For `prompts`: the prompts the user sent, each with the last event a
+   *  copy that leaves it out keeps (-1: none). */
+  prompts?: Array<{ text: string; through: number }>;
+  /** For `fork`: the copy's id. */
+  sessionId?: string;
+}
+
+/** The plugin's refusal of a session its process does not hold live. */
+export const NOT_LIVE = 'no live session with that id';
+
+/** A live session's user messages, as the plugin lists them. */
+export function forkPrompts(socket: string, sessionId: string, log: (message: string) => void): Promise<Reply | undefined> {
+  return askPlugin(socket, { method: 'prompts', sessionId }, LIST_TIMEOUT_MS, log);
+}
+
+/** Copy a live session's events through `through` into a new session, kept
+ *  on disk; its id. */
+export async function forkAt(socket: string, sessionId: string, through: number, log: (message: string) => void): Promise<string> {
+  const reply = await askPlugin(socket, { method: 'fork', sessionId, through }, RUN_TIMEOUT_MS, log);
+  if (!reply?.ok || typeof reply.sessionId !== 'string') {
+    throw new Error(`Could not fork: ${reply?.error ?? 'the command bridge is not answering'}.`);
+  }
+  return reply.sessionId;
 }
 
 /** The commands of one session, or `undefined` when they cannot be read. */

@@ -108,11 +108,13 @@ fun TranscriptList(
     /** The card the approval dock under the list holds (its request id):
      *  its row here shows what it asks and leaves the answer to the dock. */
     dockedCard: String? = null,
+    /** Forking the session from its prompts sheet; null offers no fork. */
+    fork: PromptFork? = null,
 ) = key(sessionId) {
     val typed = if (arrivingReplies != null) rememberTypedReplies(arrivingReplies()) else liveReplies
     TranscriptListContent(
         displayEntries, typed, outboxItems, machine, sessionId, syncState, contiguous,
-        respondedCards, planApprovalChoices, running, activity, canStopTasks, dispatch, modifier, turnStartedAt, dockedCard,
+        respondedCards, planApprovalChoices, running, activity, canStopTasks, dispatch, modifier, turnStartedAt, dockedCard, fork,
     )
 }
 
@@ -158,6 +160,7 @@ private fun TranscriptListContent(
     modifier: Modifier = Modifier,
     turnStartedAt: Long? = null,
     dockedCard: String? = null,
+    fork: PromptFork? = null,
 ) {
     var expandedGroups by remember(sessionId) { mutableStateOf(setOf<Long>()) }
     // The tool group whose sheet is open, by seq: the sheet reads the group
@@ -380,6 +383,12 @@ private fun TranscriptListContent(
                         }
                     },
                     onDismiss = { promptsOpen = null },
+                    fork = fork?.let { f ->
+                        PromptFork(f.anyPrompt, f.busy) { prompt ->
+                            promptsOpen = null
+                            f.onFork(prompt)
+                        }
+                    },
                 )
             }
         }

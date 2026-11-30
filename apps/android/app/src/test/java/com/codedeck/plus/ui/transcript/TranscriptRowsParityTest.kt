@@ -193,7 +193,8 @@ class TranscriptRowsParityTest {
     }
 
     /** The prompts sheet opened from the fourth prompt: the list starts one
-     *  above it, a long prompt ends in an ellipsis. */
+     *  above it, a long prompt ends in an ellipsis, and each prompt carries
+     *  the fork action (an agent that copies conversations, its turn over). */
     @Test
     fun prompts_sheet() {
         val prompts = listOf(
@@ -203,11 +204,11 @@ class TranscriptRowsParityTest {
             "The Windows job failed on the socket test: it binds a fixed port that another test also uses, so pick a free one each time and read it back from the listener instead",
             "Good. Now write the commit message",
             "Push it",
-        ).mapIndexed { i, text -> PromptMark(key = "e$i", text = text, item = i * 3) }
+        ).mapIndexed { i, text -> PromptMark(key = "e$i", text = text, item = i * 3, seq = i * 3L + 1) }
         paparazzi.snapshot {
             Sheet {
                 Column(Modifier.height(520.dp)) {
-                    PromptsSheetContent(prompts, current = 3, onJump = {}, onClose = {})
+                    PromptsSheetContent(prompts, current = 3, onJump = {}, onClose = {}, fork = PromptFork(anyPrompt = true, busy = false) {})
                 }
             }
         }

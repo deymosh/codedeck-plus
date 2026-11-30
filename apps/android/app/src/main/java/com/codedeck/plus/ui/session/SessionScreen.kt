@@ -86,6 +86,7 @@ import com.codedeck.plus.ui.theme.Tokens
 import com.codedeck.plus.ui.transcript.ActivityView
 import com.codedeck.plus.ui.transcript.DisplayEntry
 import com.codedeck.plus.ui.transcript.PendingPermissionSummary
+import com.codedeck.plus.ui.transcript.PromptFork
 import com.codedeck.plus.ui.transcript.parseActivity
 import com.codedeck.plus.ui.transcript.TranscriptList
 import com.codedeck.plus.ui.transcript.TranscriptRows
@@ -226,6 +227,12 @@ fun SessionScreen(
     onBack: (() -> Unit)? = null,
     /** Opens a terminal in this session's directory; offered only by a machine that runs terminals. */
     onOpenTerminal: () -> Unit,
+    /** A fork was asked for: the machine's sessions as they were (the new
+     *  one is the first not among them) and the prompt for its composer. */
+    onForked: (knownSessionIds: Set<String>, prompt: String) -> Unit,
+    /** Text the composer opens with — a fork's prompt — taken once. */
+    initialDraft: String? = null,
+    onDraftTaken: () -> Unit = {},
 ) {
     val machinesView by core.machines.collectAsState()
     val uiView by core.ui.collectAsState()
@@ -279,6 +286,11 @@ fun SessionScreen(
     // composer, not the whole screen.
     val draft = remember(machine, sessionId) { TextFieldState() }
     val draftBlank by remember(draft) { derivedStateOf { draft.text.isBlank() } }
+    LaunchedEffect(machine, sessionId, initialDraft) {
+        if (initialDraft == null) return@LaunchedEffect
+        draft.setDraft(initialDraft)
+        onDraftTaken()
+    }
     val inputFocus = remember { FocusRequester() }
 
     // Attachment: staged pick -> processed (read, and a huge image
@@ -717,6 +729,15 @@ fun SessionScreen(
                 modifier = Modifier.weight(1f),
                 turnStartedAt = epochMillisOf(session?.turnStartedAt),
                 dockedCard = docked?.requestId,
+                fork = PromptFork(
+                    anyPrompt = agent?.supportsFork == true,
+                    busy = session?.state in setOf("running", "waiting_permission", "waiting_question"),
+                ) { prompt ->
+                    val seq = prompt.seq ?: return@PromptFork
+                    val known = machineSummary?.sessions?.map { it.id }?.toSet().orEmpty()
+                    dispatch(UniffiIntent.ForkSession(machine = machine, sessionId = sessionId, seq = seq.toULong()))
+                    onForked(known, prompt.full)
+                },
             )
 
             if (docked == null && dockCard != null) {

@@ -84,6 +84,11 @@ pub struct AgentSupports {
     /// ends, so a client has no choice to offer between that and `queue`.
     #[serde(default)]
     pub steer: bool,
+    /// `fork-session` may cut a session at any of its prompts: the agent
+    /// copies its conversation up to there. Without it only the first prompt
+    /// can be forked, which needs nothing of the agent (a fresh start).
+    #[serde(default)]
+    pub fork: bool,
     /// `commands-request` returns the slash commands a session of this agent
     /// understands.
     #[serde(default)]

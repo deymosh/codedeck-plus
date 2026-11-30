@@ -197,6 +197,14 @@ pub enum UniffiIntent {
         machine: String,
         session_id: String,
     },
+    /// A new session continuing `session_id` up to, not including, the
+    /// prompt at transcript entry `seq` (`supportsFork`, or the first
+    /// prompt). Answered as `CreateSession` is.
+    ForkSession {
+        machine: String,
+        session_id: String,
+        seq: u64,
+    },
     RefreshSessions {
         machine: String,
     },
@@ -650,6 +658,7 @@ impl TryFrom<UniffiIntent> for Intent {
             }
             UniffiIntent::StopTask { machine, session_id, task_id } => Intent::StopTask { machine, session_id, task_id },
             UniffiIntent::CloseSession { machine, session_id } => Intent::CloseSession { machine, session_id },
+            UniffiIntent::ForkSession { machine, session_id, seq } => Intent::ForkSession { machine, session_id, seq },
             UniffiIntent::RefreshSessions { machine } => Intent::RefreshSessions { machine },
             UniffiIntent::CreateSession {
                 machine,

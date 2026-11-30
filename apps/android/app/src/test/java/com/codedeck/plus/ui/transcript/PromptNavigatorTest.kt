@@ -47,6 +47,26 @@ class PromptNavigatorTest {
     }
 
     @Test
+    fun a_prompt_in_the_transcript_carries_its_seq_and_whole_text_for_a_fork() {
+        val rows = listRowsOf(listOf(user(7, "  Fix the relay\n\nand its tests ")))
+        val prompt = promptsOf(rows, 0, outbox = listOf("x" to "Push")).first()
+        assertEquals(7L, prompt.seq)
+        assertEquals("  Fix the relay\n\nand its tests ", prompt.full)
+    }
+
+    @Test
+    fun only_the_first_prompt_forks_on_an_agent_that_cannot_copy_and_none_while_busy() {
+        val prompts = listOf(PromptMark("e1", "a", 0, seq = 1), PromptMark("e3", "b", 2, seq = 3), PromptMark("ox", "c", 4))
+        val first = PromptFork(anyPrompt = false, busy = false) {}
+        assertEquals(listOf(true, false, false), prompts.indices.map { forkable(prompts, it, first) })
+        val any = PromptFork(anyPrompt = true, busy = false) {}
+        // A send not yet in the transcript has no seq to fork at.
+        assertEquals(listOf(true, true, false), prompts.indices.map { forkable(prompts, it, any) })
+        val busy = PromptFork(anyPrompt = true, busy = true) {}
+        assertEquals(listOf(false, false, false), prompts.indices.map { forkable(prompts, it, busy) })
+    }
+
+    @Test
     fun the_reader_is_in_the_last_prompt_that_starts_at_or_above_the_top() {
         val prompts = listOf(PromptMark("e1", "a", 2), PromptMark("e3", "b", 5), PromptMark("e5", "c", 9))
         assertNull(currentPrompt(prompts, firstVisible = 1))

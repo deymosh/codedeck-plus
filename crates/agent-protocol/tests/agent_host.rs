@@ -142,6 +142,7 @@ impl Host {
             model: None,
             persona: None,
             resume: None,
+            fork: None,
             credentials: Default::default(),
             env: Default::default(),
             provider: None,

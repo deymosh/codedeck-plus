@@ -161,6 +161,25 @@ pub struct CreateSessionMsg {
     pub provider_id: Option<String>,
 }
 
+/// `fork-session`: a new session that continues `session_id`'s conversation
+/// up to, not including, the prompt at transcript entry `seq` (a user
+/// message). Everything else is copied from the source: agent, directory,
+/// model, mode, effort, persona and provider profile; the transcript before
+/// `seq` too, renumbered from 1. The source session is left as it was, and so
+/// is the working tree, which both sessions share.
+///
+/// Answered as `create-session` is: `session-pending`, then `session-ready`
+/// or `session-failed`. Refused while the source's turn runs, when the entry
+/// is not a prompt, and — unless it is the session's first prompt, whose fork
+/// is a fresh start — when the agent lacks `supports.fork`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ForkSessionMsg {
+    pub session_id: String,
+    #[specta(type = specta_typescript::Number)]
+    pub seq: u64,
+}
+
 /// A command with nothing to say beyond its `type`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct BareMsg {}
@@ -649,6 +668,8 @@ pub enum PhoneToBridge {
     SyncRequest(SyncRequestMsg),
     SyncAck(SyncAckMsg),
     CreateSession(CreateSessionMsg),
+    /// A new session from an earlier point of one (see [`ForkSessionMsg`]).
+    ForkSession(ForkSessionMsg),
     RefreshSessions(BareMsg),
     CloseSession(SessionIdMsg),
     Interrupt(SessionIdMsg),

@@ -13,6 +13,7 @@ use protocol::events::{
     AgentStyleMsg, CommandsMsg, InputFailedReason, ModelsMsg, PersonasMsg, PluginAckMsg, SessionFailedMsg, SessionPendingMsg,
 };
 
+use super::fork::ForkStart;
 use super::{ConversationDelete, Engine, HostCall};
 use crate::catalog::{is_effort, is_mode};
 use crate::io::{Addressee, Effect, FileOutcome, InboundEvent, Via};
@@ -31,6 +32,7 @@ fn type_name(msg: &PhoneToBridge) -> &'static str {
         PhoneToBridge::SyncRequest(_) => "sync-request",
         PhoneToBridge::SyncAck(_) => "sync-ack",
         PhoneToBridge::CreateSession(_) => "create-session",
+        PhoneToBridge::ForkSession(_) => "fork-session",
         PhoneToBridge::RefreshSessions(_) => "refresh-sessions",
         PhoneToBridge::CloseSession(_) => "close-session",
         PhoneToBridge::Interrupt(_) => "interrupt",
@@ -166,6 +168,7 @@ impl Engine {
             }
             PhoneToBridge::SyncAck(m) => self.sync.ack(&mut self.out, &m.sync_id, &m.ranges),
             PhoneToBridge::CreateSession(m) => self.on_create_session(m),
+            PhoneToBridge::ForkSession(m) => self.on_fork_session(m),
             // Only the asking client: the others' lists did not go stale.
             PhoneToBridge::RefreshSessions(_) => {
                 if let Some(client) = self.requester.clone() {
@@ -348,6 +351,12 @@ impl Engine {
     /// never appears.
     fn on_create_session(&mut self, m: CreateSessionMsg) {
         let session_id = self.system.new_id();
+        self.create_session(session_id, m, None);
+    }
+
+    /// Create `session_id` from `m`; a fork also brings the conversation it
+    /// starts on, and the transcript before that point.
+    pub(super) fn create_session(&mut self, session_id: String, m: CreateSessionMsg, fork: Option<ForkStart>) {
         let create_cwd = m.create_cwd == Some(true);
         let cwd = self.workspace.resolve_cwd(m.cwd.as_deref(), create_cwd);
         if create_cwd {
@@ -433,7 +442,7 @@ impl Engine {
             }
             known
         });
-        let rec = SessionRecord {
+        let mut rec = SessionRecord {
             session_id: session_id.clone(),
             agent: agent.id.clone(),
             project: project_of(&cwd),
@@ -455,8 +464,19 @@ impl Engine {
             context_percentage: None,
             queued: Vec::new(),
         };
-        let mut run = Runner::new(Phase::Pending, StartKind::Create, false);
+        let mut point = None;
+        if let Some(fork) = fork {
+            rec.title = fork.title;
+            if let Some(project) = fork.project {
+                rec.project = project;
+            }
+            point = fork.point;
+            self.seed_transcript(&session_id, fork.entries);
+        }
+        // A forked conversation asked for its topic already.
+        let mut run = Runner::new(Phase::Pending, StartKind::Create, rec.title.is_some());
         run.pending_persona = persona;
+        run.fork = point;
         self.sessions.insert(session_id.clone(), Session { rec, listed: false, run: Some(run) });
         // Stored as pending, so a restart before the agent answers still
         // answers the phone.
@@ -464,7 +484,7 @@ impl Engine {
         self.spawn(&session_id);
     }
 
-    fn refuse_session(&mut self, session_id: &str, reason: String) {
+    pub(super) fn refuse_session(&mut self, session_id: &str, reason: String) {
         log::info!("[Engine] Create session {session_id} refused: {reason}");
         self.publish_all(BridgeToPhone::SessionFailed(SessionFailedMsg { pending_id: session_id.to_string(), reason }));
     }

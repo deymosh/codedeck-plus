@@ -22,6 +22,7 @@ import type {
   SdkPermissionResult,
   SdkSessionHandle,
   SdkSessionOptions,
+  SdkStoredMessage,
 } from '../facade';
 import type { StartSession } from '../../../sdk/types';
 import { PARTIAL_INTERVAL_MS } from '../../../sdk/partial';
@@ -136,6 +137,22 @@ class ScriptedFacade implements SdkFacade {
   readonly deleted: Array<[string, string]> = [];
   async deleteSession(sessionId: string, cwd: string): Promise<void> {
     this.deleted.push([sessionId, cwd]);
+  }
+
+  /** Stored conversations, as `getSessionMessages` reads them; a fork's
+   *  copy keeps the messages up to and including the one it is given, the
+   *  way the SDK's `forkSession` does (checked live on 0.3.332). */
+  readonly stored = new Map<string, SdkStoredMessage[]>();
+  readonly forks: Array<[string, string, string]> = [];
+  async sessionMessages(sessionId: string): Promise<SdkStoredMessage[]> {
+    return this.stored.get(sessionId) ?? [];
+  }
+  async forkSession(sessionId: string, cwd: string, upTo: string): Promise<string> {
+    const held = this.stored.get(sessionId) ?? [];
+    const copy = `${sessionId}-copy`;
+    this.stored.set(copy, held.slice(0, held.findIndex((m) => m.uuid === upTo) + 1));
+    this.forks.push([sessionId, cwd, upTo]);
+    return copy;
   }
 
   get last(): { opts: SdkSessionOptions; handle: ScriptedHandle } {
@@ -290,6 +307,57 @@ describe('Claude resume', () => {
     const other = start({ resume: 'native-9' });
     other.handle.close(lost('native-OLD'));
     expect((await other.ctx.ended()).resumeLost).toBeUndefined();
+  });
+});
+
+describe('Claude fork', () => {
+  const user = (uuid: string, content: unknown): SdkStoredMessage => ({ type: 'user', uuid, message: { role: 'user', content }, parent_tool_use_id: null });
+  const reply = (uuid: string): SdkStoredMessage => ({ type: 'assistant', uuid, message: { role: 'assistant', content: [] }, parent_tool_use_id: null });
+  const conversation = () => {
+    const facade = new ScriptedFacade();
+    facade.stored.set('native-src', [
+      user('u1', 'alpha one\n\n<!-- emit-session-meta: … -->'),
+      reply('a1'),
+      user('t1', [{ type: 'tool_result', tool_use_id: 'x', content: 'beta two' }]),
+      reply('a2'),
+      user('u2', [{ type: 'text', text: 'beta two' }]),
+      reply('a3'),
+    ]);
+    return facade;
+  };
+  const fork = (facade: ScriptedFacade, text: string, occurrence = 0) => {
+    const ctx = recordingContext({});
+    new ClaudeDriver({ facade }).startSession(
+      { sessionId: 's1', agent: 'claude-code', cwd: '/w', fork: { from: 'native-src', text, occurrence } },
+      ctx,
+    );
+    return ctx;
+  };
+
+  it('resumes a copy that ends on the message before the prompt', async () => {
+    const facade = conversation();
+    const ctx = fork(facade, 'beta two');
+    await ctx.waitFor((e) => e.type === 'ready');
+    // The tool result that quotes the same words is not the prompt.
+    expect(facade.forks).toEqual([['native-src', '/w', 'a2']]);
+    expect(facade.last.opts.resume).toBe('native-src-copy');
+    expect(facade.stored.get('native-src-copy')!.map((m) => m.uuid)).toEqual(['u1', 'a1', 't1', 'a2']);
+    expect(facade.stored.get('native-src')).toHaveLength(6);
+  });
+
+  it('at the first prompt starts a conversation of its own', async () => {
+    const facade = conversation();
+    const ctx = fork(facade, 'alpha one');
+    await ctx.waitFor((e) => e.type === 'ready');
+    expect(facade.forks).toEqual([]);
+    expect(facade.last.opts.resume).toBeUndefined();
+  });
+
+  it('ends with an error, having started nothing, when the prompt is not there', async () => {
+    const facade = conversation();
+    const ctx = fork(facade, 'beta two', 1);
+    expect(await ctx.ended()).toMatchObject({ type: 'ended', error: expect.stringMatching(/no message "beta two" to fork from/) });
+    expect(facade.sessions).toEqual([]);
   });
 });
 

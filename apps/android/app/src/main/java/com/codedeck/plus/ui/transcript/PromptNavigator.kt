@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.CallSplit
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,13 +25,25 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codedeck.plus.ui.components.DeckSheet
+import com.codedeck.plus.ui.components.IconAction
+import com.codedeck.plus.ui.components.Note
 import com.codedeck.plus.ui.theme.Tokens
 import com.codedeck.plus.ui.transcript.rows.SheetHeader
 
 /** A prompt the user sent: its key in the transcript list (`e<seq>` for an
  *  entry, `o<id>` for a send not yet in the transcript), its text on one
- *  line, and the list item it starts at. */
-data class PromptMark(val key: String, val text: String, val item: Int)
+ *  line, and the list item it starts at; for one in the transcript, its seq
+ *  and its whole text (what a fork puts back in the composer). */
+data class PromptMark(val key: String, val text: String, val item: Int, val seq: Long? = null, val full: String = text)
+
+/**
+ * Forking the session from its prompts sheet: a new session that holds the
+ * conversation before the prompt, with the prompt back in its composer.
+ * [anyPrompt] is the agent's `supportsFork`; without it only the first
+ * prompt can be forked (a fresh start). [busy] holds every fork back: the
+ * machine refuses one while the turn runs.
+ */
+class PromptFork(val anyPrompt: Boolean, val busy: Boolean, val onFork: (PromptMark) -> Unit)
 
 /**
  * The user's prompts in the transcript list, in order, each with the item a
@@ -49,7 +62,7 @@ internal fun promptsOf(
     rows.forEachIndexed { i, row ->
         val entry = row.entry as? DisplayEntry.UserMessage ?: return@forEachIndexed
         if (row is ListRow.Block && row.index != 0) return@forEachIndexed
-        add(PromptMark("e${entry.seq}", oneLine(entry.text), itemsBefore + i))
+        add(PromptMark("e${entry.seq}", oneLine(entry.text), itemsBefore + i, seq = entry.seq, full = entry.text))
     }
     val sendsFrom = itemsBefore + rows.size + itemsBetween
     outbox.forEachIndexed { i, (id, text) -> add(PromptMark("o$id", oneLine(text), sendsFrom + i)) }
@@ -64,18 +77,33 @@ private val WHITESPACE = Regex("\\s+")
 fun currentPrompt(prompts: List<PromptMark>, firstVisible: Int): Int? =
     prompts.indexOfLast { it.item <= firstVisible }.takeIf { it >= 0 }
 
-/** Every prompt of the session, to jump to one. Opens on [current]. */
+/** Every prompt of the session, to jump to one or fork from it. Opens on [current]. */
 @Composable
-fun PromptsSheet(prompts: List<PromptMark>, current: Int?, onJump: (PromptMark) -> Unit, onDismiss: () -> Unit) {
+fun PromptsSheet(
+    prompts: List<PromptMark>,
+    current: Int?,
+    onJump: (PromptMark) -> Unit,
+    onDismiss: () -> Unit,
+    fork: PromptFork? = null,
+) {
     DeckSheet(onDismiss, skipPartiallyExpanded = false) {
-        PromptsSheetContent(prompts, current, onJump, onDismiss)
+        PromptsSheetContent(prompts, current, onJump, onDismiss, fork = fork)
     }
+}
+
+/** Whether the prompt at [index] of [prompts] can be forked from: one in the
+ *  transcript, and either the agent copies conversations or it is the first. */
+internal fun forkable(prompts: List<PromptMark>, index: Int, fork: PromptFork): Boolean {
+    val prompt = prompts[index]
+    if (prompt.seq == null || fork.busy) return false
+    return fork.anyPrompt || prompts.indexOfFirst { it.seq != null } == index
 }
 
 /**
  * The prompts oldest first, as the transcript reads, numbered; the one the
  * reader is in stands out and is the one the list opens on, with the prompt
- * before it still in view.
+ * before it still in view. With [fork], a prompt that can be forked from
+ * carries the fork action at its end.
  */
 @Composable
 fun PromptsSheetContent(
@@ -84,8 +112,14 @@ fun PromptsSheetContent(
     onJump: (PromptMark) -> Unit,
     onClose: () -> Unit,
     list: LazyListState = rememberLazyListState(initialFirstVisibleItemIndex = maxOf(0, (current ?: 0) - 1)),
+    fork: PromptFork? = null,
 ) {
     SheetHeader(title = "Prompts", subtitle = null, leading = Icons.Outlined.Close to onClose)
+    if (fork?.busy == true) {
+        Row(Modifier.padding(horizontal = Tokens.Space3, vertical = Tokens.Space2)) {
+            Note("A prompt can be forked once the turn ends.")
+        }
+    }
     LazyColumn(
         state = list,
         modifier = Modifier.fillMaxWidth().navigationBarsPadding(),
@@ -119,6 +153,9 @@ fun PromptsSheetContent(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+                if (fork != null && forkable(prompts, i, fork)) {
+                    IconAction(Icons.AutoMirrored.Outlined.CallSplit, "Fork from here", onClick = { fork.onFork(prompt) }, tint = Tokens.TextMuted)
+                }
             }
         }
     }

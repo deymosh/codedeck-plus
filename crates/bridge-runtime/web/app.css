@@ -144,6 +144,12 @@ main.wide { max-width: 1400px; }
 .msg p:last-child { margin-bottom: 0; }
 .msg.from-user { align-self: flex-end; max-width: 80%; background: var(--raised); border: 1px solid var(--line); border-radius: 14px 14px 4px 14px; padding: 9px 14px; white-space: pre-wrap; }
 .msg.live { opacity: 0.85; }
+.user-turn { align-self: flex-end; max-width: 80%; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.user-turn .msg.from-user { max-width: 100%; }
+.fork { background: none; border: 0; padding: 2px 4px; color: var(--dim); font: inherit; font-size: 12px; cursor: pointer; opacity: 0; }
+.user-turn:hover .fork, .fork:focus-visible { opacity: 1; }
+.fork:hover { color: var(--text); }
+@media (hover: none), (max-width: 600px) { .fork { opacity: 1; } }
 .msg code, .block code { font-family: ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace; font-size: 13px; background: var(--raised); border-radius: 5px; padding: 1px 5px; }
 .code-block { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; overflow-x: auto; margin: 0 0 8px; }
 .code-block code { background: none; padding: 0; }
@@ -220,7 +226,7 @@ button.small-btn { padding: 6px 14px; margin-top: 0; font-size: 14px; }
   main { padding: 16px; }
   .bar { padding: 12px 16px; }
   .session-view { height: calc(100vh - 120px); }
-  .msg.from-user { max-width: 92%; }
+  .msg.from-user, .user-turn { max-width: 92%; }
   /* The message gets the whole width; Attach, Queue and Send go under it. */
   .composer-row { flex-wrap: wrap; }
   .composer-row textarea { flex-basis: 100%; order: -1; }

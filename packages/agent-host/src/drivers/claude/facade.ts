@@ -13,7 +13,7 @@
  * adapter, the driver) import them from HERE, type-only, never from the SDK
  * package directly.
  */
-import { deleteSession, query } from '@anthropic-ai/claude-agent-sdk';
+import { deleteSession, forkSession, getSessionMessages, query } from '@anthropic-ai/claude-agent-sdk';
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -26,7 +26,11 @@ import type {
   Options,
   Query,
   SDKUserMessage,
+  SessionMessage,
 } from '@anthropic-ai/claude-agent-sdk';
+
+/** A message of a stored conversation, as `getSessionMessages` reads it. */
+export type SdkStoredMessage = Pick<SessionMessage, 'type' | 'uuid' | 'message' | 'parent_tool_use_id'>;
 
 /** A session's permission mode — one of its agent's advertised mode ids
  *  (driver.ts). */
@@ -236,6 +240,11 @@ export interface SdkFacade {
   /** Delete a conversation's transcript and its subagent transcripts.
    *  Resolves also when it has none (it never had a turn). */
   deleteSession(sessionId: string, cwd: string): Promise<void>;
+  /** A stored conversation's messages in order; empty when there is none. */
+  sessionMessages(sessionId: string, cwd: string): Promise<SdkStoredMessage[]>;
+  /** Copy a stored conversation up to and including message `upTo` into a
+   *  new one, leaving it as it was; the copy's id. */
+  forkSession(sessionId: string, cwd: string, upTo: string): Promise<string>;
 }
 
 // --- Model-list aggregation (CDX-022) ---
@@ -1050,6 +1059,14 @@ export class RealSdkFacade implements SdkFacade {
     // operator's own env, which flagged every Anthropic session on a machine
     // configured for an LLM gateway.)
     return firstSupportedModels([...this.handles].filter((h) => !h.customProvider));
+  }
+
+  async sessionMessages(sessionId: string, cwd: string): Promise<SdkStoredMessage[]> {
+    return getSessionMessages(sessionId, { dir: cwd });
+  }
+
+  async forkSession(sessionId: string, cwd: string, upTo: string): Promise<string> {
+    return (await forkSession(sessionId, { dir: cwd, upToMessageId: upTo })).sessionId;
   }
 
   async deleteSession(sessionId: string, cwd: string): Promise<void> {

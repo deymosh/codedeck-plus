@@ -142,6 +142,7 @@ describe('QwenDriver.info', () => {
       providerModels: true,
       interrupt: true,
       steer: true,
+      fork: true,
       commands: true,
       plugins: true,
       mcp: true,
@@ -737,6 +738,16 @@ describe('QwenSession resume', () => {
     expect(ctx.entries()).toEqual([]);
   });
 
+  it('opens a stored conversation under a Windows directory spelled with forward slashes', async () => {
+    // Qwen Code stores the directory as Windows spells it and finds a
+    // conversation on disk only for that same string (0.28.7).
+    const ready = withDriver();
+    ready.agent.storeConversation('old-session', 'C:\\w\\app', ['first']);
+    const ctx = await started(ready, { resume: 'old-session', cwd: 'C:/w/app' });
+    expect(ready.agent.newSessions).toEqual([]);
+    expect(ctx.entries()).toEqual([]);
+  });
+
   it('starts fresh with a notice when the conversation is gone', async () => {
     const ready = withDriver();
     ready.agent.resumeError = 'session is not resumable: old-session';
@@ -752,6 +763,44 @@ describe('QwenSession resume', () => {
     expect(ready.agent.resumed).toEqual([]);
     expect(ready.agent.newSessions).toHaveLength(1);
     expect(ctx.entries()[0]).toMatchObject({ entryType: 'notice', kind: 'session_restart' });
+  });
+});
+
+describe('QwenSession fork', () => {
+  const META = '\n\n<!-- emit-session-meta: … -->';
+  const LONG = `${'word '.repeat(60)}end`;
+
+  it('branches at the checkpoint ending the turn before the prompt, then continues the copy', async () => {
+    const ready = withDriver();
+    ready.agent.storeConversation('src', '/work', [`alpha one${META}`, LONG, 'gamma three']);
+    const ctx = await started(ready, { fork: { from: 'src', text: 'gamma three', occurrence: 0 } });
+    // Closed on disk, so it is opened before its records can be read.
+    expect(ready.agent.resumed[0]).toMatchObject({ sessionId: 'src' });
+    const branches = ready.agent.requests.filter((r) => r.method === 'qwen/control/session/branch');
+    // From the end of the group: the records after the checkpoint are refused.
+    expect(branches.map((r) => r.params.atRecordId)).toEqual(['src-suggestion-2', 'src-checkpoint-2']);
+    const copy = ctx.events.find((e) => e.type === 'info' && e.nativeSessionId)!;
+    expect(copy).toMatchObject({ nativeSessionId: expect.stringMatching(/^src-branch-/) });
+    expect(ready.agent.promptsOf((copy as { nativeSessionId: string }).nativeSessionId)).toEqual([`alpha one${META}`, LONG]);
+    expect(ready.agent.promptsOf('src')).toHaveLength(3);
+    expect(ready.agent.newSessions).toEqual([]);
+  });
+
+  it('knows a long prompt by the label Qwen cut short', async () => {
+    const ready = withDriver();
+    ready.agent.storeConversation('src', '/work', ['first', LONG, 'last']);
+    const ctx = await started(ready, { fork: { from: 'src', text: LONG, occurrence: 0 } });
+    const copy = (ctx.events.find((e) => e.type === 'info' && e.nativeSessionId) as { nativeSessionId: string }).nativeSessionId;
+    expect(ready.agent.promptsOf(copy)).toEqual(['first']);
+  });
+
+  it('ends with an error when the conversation has no such prompt', async () => {
+    const ready = withDriver();
+    ready.agent.storeConversation('src', '/work', ['first', 'second']);
+    const ctx = recordingContext();
+    ready.driver.startSession(start({ fork: { from: 'src', text: 'second', occurrence: 1 } }), ctx);
+    expect(await ctx.ended()).toMatchObject({ type: 'ended', error: expect.stringMatching(/no message "second" to fork from/) });
+    expect(ready.agent.newSessions).toEqual([]);
   });
 });
 

@@ -455,6 +455,12 @@ export type AgentSupports = {
 	 */
 	steer?: boolean,
 	/**
+	 *  `fork-session` may cut a session at any of its prompts: the agent
+	 *  copies its conversation up to there. Without it only the first prompt
+	 *  can be forked, which needs nothing of the agent (a fresh start).
+	 */
+	fork?: boolean,
+	/**
 	 *  `commands-request` returns the slash commands a session of this agent
 	 *  understands.
 	 */
@@ -1298,6 +1304,26 @@ export type FieldCondition_Serialize = {
 	key: string,
 	value: string,
 	not?: boolean,
+};
+
+/**
+ *  Where a forked session starts: conversation `from` (an earlier
+ *  `info.nativeSessionId`), up to and not including the user message the
+ *  user sent as `text`.
+ * 
+ *  `text` is what the user typed. The agent may hold more than that in the
+ *  message — the bridge can have appended a request of its own after a blank
+ *  line (`text` + `"\n\n<!--"` …) — so a message is the prompt when, trimmed,
+ *  it equals `text` trimmed or begins with it followed by that suffix.
+ *  `occurrence` picks among messages that match: 0 is the first.
+ * 
+ *  A driver that cannot find the prompt ends the session with an `error`
+ *  (never `resumeLost`: the source is not lost, only the point).
+ */
+export type ForkPoint = {
+	from: string,
+	text: string,
+	occurrence: number,
 };
 
 /**
@@ -2437,6 +2463,13 @@ export type StartSession_Deserialize = {
 	 *  `info.nativeSessionId`); absent = start a fresh conversation.
 	 */
 	resume?: string | null,
+	/**
+	 *  Start on a copy of another conversation cut before one of its prompts
+	 *  (agents with `supports.fork`); never set together with `resume`. The
+	 *  copy's id is reported in `info.nativeSessionId` like any other, and
+	 *  the source conversation is left as it was.
+	 */
+	fork?: ForkPoint | null,
 	/**  Stored values of this agent's credentials, by [`CredentialSpec`] id. */
 	credentials?: { [key in string]: Secret },
 	/**
@@ -2469,6 +2502,13 @@ export type StartSession_Serialize = {
 	 *  `info.nativeSessionId`); absent = start a fresh conversation.
 	 */
 	resume?: string | null,
+	/**
+	 *  Start on a copy of another conversation cut before one of its prompts
+	 *  (agents with `supports.fork`); never set together with `resume`. The
+	 *  copy's id is reported in `info.nativeSessionId` like any other, and
+	 *  the source conversation is left as it was.
+	 */
+	fork?: ForkPoint | null,
 	/**  Stored values of this agent's credentials, by [`CredentialSpec`] id. */
 	credentials?: { [key in string]: Secret },
 	/**

@@ -332,6 +332,7 @@ function onConnected() {
   // A creation whose answer the dropped connection lost is not waited for.
   if (pendingCreate) {
     pendingCreate = null;
+    forkDraft = null;
     renderNewSession();
   }
   sendPresence();
@@ -394,12 +395,20 @@ function onMessage(msg) {
       if (pendingCreate === msg.pendingId) {
         pendingCreate = null;
         location.hash = `#sessions/${msg.session.id}`;
+        // A fork opens with its prompt back in the composer, to be edited.
+        if (forkDraft != null) {
+          $("toast").hidden = true;
+          $("input").value = forkDraft;
+          forkDraft = null;
+          $("input").focus();
+        }
       }
       return;
     case "session-failed":
       if (pendingCreate === msg.pendingId) {
         pendingCreate = null;
-        notify(`The session did not start: ${msg.reason || "the agent failed"}.`);
+        notify(`The ${forkDraft != null ? "fork" : "session"} did not start: ${msg.reason || "the agent failed"}.`);
+        forkDraft = null;
         renderNewSession();
       }
       return;
@@ -557,6 +566,19 @@ function render() {
 // --- sessions ------------------------------------------------------------
 
 let pendingCreate = null;
+/** The prompt a fork this page asked for opens with, until it is ready. */
+let forkDraft = null;
+
+/** Ask for a new session holding the open session's conversation before
+ *  the prompt at `seq`; it opens, once ready, with `text` in the composer. */
+async function forkAt(seq, text) {
+  if (pendingCreate) return notify("A session is already starting.");
+  const answer = await link.command({ type: "fork-session", sessionId: selected, seq });
+  if (!answer.accepted) return notify(answer.message || "The bridge did not take it.");
+  pendingCreate = "?";
+  forkDraft = text;
+  notify("Forking — the new session opens when it is ready.");
+}
 
 function sortedSessions() {
   return [...(heartbeat?.sessions || [])].sort((a, b) => Date.parse(b.lastActivity) - Date.parse(a.lastActivity));
@@ -937,9 +959,17 @@ function drawTranscript() {
   // The card the session waits on, in the composer's place (dock.js).
   const state = (heartbeat?.sessions || []).find((s) => s.id === selected)?.state;
   const docked = drawDock(dockedCard(entries, state, answered), selected);
+  const session = (heartbeat?.sessions || []).find((s) => s.id === selected);
+  const agent = (heartbeat?.agents || []).find((a) => a.id === session?.agent);
+  const firstIndex = entries.findIndex((e) => e.entryType === "text" && e.role === "user");
+  const fork = {
+    any: agent?.supports?.fork === true,
+    busy: ["running", "waiting_permission", "waiting_question"].includes(state),
+    firstPrompt: firstIndex < 0 ? null : seqs[firstIndex],
+  };
   const rows = [];
-  for (const e of entries) {
-    const row = entryRow(e, { resolved, results, diffs, times, docked, session: selected });
+  for (const [i, e] of entries.entries()) {
+    const row = entryRow(e, { resolved, results, diffs, times, docked, session: selected, fork, seq: seqs[i] });
     if (row) rows.push(e.subagent ? el("div", { class: "sub" }, el("span", { class: "sub-label" }, e.subagent.label || "sub-agent"), row) : row);
   }
   $("entries").replaceChildren(...rows);
@@ -997,8 +1027,18 @@ function diffView(d) {
 
 function entryRow(e, ctx) {
   switch (e.entryType) {
-    case "text":
-      return el("div", { class: `msg from-${e.role}` }, e.role === "user" ? e.text : markdown(e.text));
+    case "text": {
+      if (e.role !== "user") return el("div", { class: `msg from-${e.role}` }, markdown(e.text));
+      const message = el("div", { class: "msg from-user" }, e.text);
+      // Forked from: a new session with the conversation before this prompt.
+      // Any prompt when the agent copies conversations, else only the first;
+      // none while the turn runs, which the bridge refuses.
+      const fork = ctx.fork;
+      if (!fork || fork.busy || !(fork.any || ctx.seq === fork.firstPrompt)) return message;
+      const button = el("button", { type: "button", class: "fork", title: "A new session with the conversation before this prompt" }, "Fork from here");
+      button.addEventListener("click", () => forkAt(ctx.seq, e.text));
+      return el("div", { class: "user-turn" }, message, button);
+    }
     case "thinking":
       return e.redacted ? el("div", { class: "thinking" }, "Reasoning withheld by the provider.")
         : el("details", { class: "thinking" }, el("summary", {}, "Thinking"), el("div", {}, e.text));

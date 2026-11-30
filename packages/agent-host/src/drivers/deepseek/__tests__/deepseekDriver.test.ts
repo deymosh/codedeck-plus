@@ -141,6 +141,7 @@ describe('DeepSeekDriver.info', () => {
       providers: true,
       interrupt: true,
       steer: true,
+      fork: true,
       commands: true,
       plugins: true,
       mcp: true,
@@ -913,6 +914,32 @@ describe('slash commands', () => {
       expect(ctx.entries().some((entry) => entry.entryType === 'text' && /Compacted 12 messages/.test(entry.text))).toBe(true),
     );
     expect(ready.harness.requests.some((request) => request.method === 'session/prompt')).toBe(false);
+    bridge.close();
+  });
+
+  it('forks through the plugin: opens the source, copies it to disk, closes it again and continues the copy', async () => {
+    const ready = withDriver();
+    // A first session, so the process and its plugin socket are there.
+    await started(ready);
+    let live = false;
+    const bridge = await commandBridge(socketOf(ready), (request) => {
+      if (request.method === 'prompts') {
+        // The store has the source only once ACP has resumed it.
+        live = ready.harness.resumed.some((r) => r.sessionId === 'src');
+        return live
+          ? { ok: true, prompts: [{ text: 'alpha one', through: -1 }, { text: 'beta two', through: 6 }] }
+          : { ok: false, error: 'no live session with that id' };
+      }
+      return request.method === 'fork' ? { ok: true, sessionId: 'session-copy' } : { ok: false };
+    });
+    const ctx = recordingContext();
+    ready.driver.startSession(start({ sessionId: 'b2', fork: { from: 'src', text: 'beta two', occurrence: 0 } }), ctx);
+    await ctx.waitFor((event) => event.type === 'ready');
+    expect(bridge.requests.find((r) => r.method === 'fork')).toMatchObject({ sessionId: 'src', through: 6 });
+    expect(ready.harness.resumed.map((r) => r.sessionId)).toEqual(['src', 'session-copy']);
+    // Not left live: the harness refuses to resume a session it holds.
+    expect(ready.harness.closed).toContain('src');
+    expect(infoEvents(ctx)[0]).toMatchObject({ nativeSessionId: 'session-copy' });
     bridge.close();
   });
 

@@ -11,6 +11,7 @@ import type * as G from '../generated/protocol';
 export type BridgeFrame = G.Frame_Serialize<G.BridgeMessage_Serialize>;
 export type BridgeMessage = G.BridgeMessage_Serialize;
 export type StartSession = G.StartSession_Serialize;
+export type ForkPoint = G.ForkPoint;
 export type ProviderBinding = G.ProviderBinding_Serialize;
 export type ProviderModel = G.ProviderModel_Serialize;
 export type RefusedProvider = G.RefusedProvider;

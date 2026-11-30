@@ -128,8 +128,12 @@ data class OpenSessionRequest(val machine: String, val sessionId: String)
 
 /** A just-created session to open once the bridge reports it: its id is not
  *  known when the create is sent, so the first session on [machine] that is
- *  not in [knownIds] is the new one. */
-private data class AwaitedSession(val machine: String, val knownIds: Set<String>)
+ *  not in [knownIds] is the new one. A fork's carries the prompt its
+ *  composer opens with. */
+private data class AwaitedSession(val machine: String, val knownIds: Set<String>, val draft: String? = null)
+
+/** The text a session's composer opens with, once. */
+private data class OpeningDraft(val sessionId: String, val text: String)
 
 /** How long the shell keeps waiting for a created session to appear before
  *  it stops trying to open it; the list's pending card still tracks it. */
@@ -175,6 +179,7 @@ fun Shell(
 
     var screen by rememberSaveable(stateSaver = ScreenSaver) { mutableStateOf<Screen>(Screen.Sessions) }
     var awaited by remember { mutableStateOf<AwaitedSession?>(null) }
+    var openingDraft by remember { mutableStateOf<OpeningDraft?>(null) }
 
     // Each page's saved UI state (scroll position, expanded rows, a half-typed
     // field) is kept while a deeper page is open over it, so Back returns to
@@ -228,7 +233,12 @@ fun Shell(
         val wait = awaited ?: return@LaunchedEffect
         val machine = machines.find { it.pubkeyHex == wait.machine } ?: return@LaunchedEffect
         val created = machine.sessions.firstOrNull { it.id !in wait.knownIds } ?: return@LaunchedEffect
-        if (screen == Screen.Sessions) openSession(wait.machine, created.id) else awaited = null
+        if (screen == Screen.Sessions) {
+            openingDraft = wait.draft?.let { OpeningDraft(created.id, it) }
+            openSession(wait.machine, created.id)
+        } else {
+            awaited = null
+        }
     }
     LaunchedEffect(awaited) {
         if (awaited == null) return@LaunchedEffect
@@ -345,6 +355,14 @@ fun Shell(
                     current.sessionId,
                     onBack = { go(Screen.Sessions) },
                     onOpenTerminal = { go(Screen.Terminal(current.machine, term = null, session = current.sessionId)) },
+                    // The list shows the fork's card until it is ready, then
+                    // it opens, its composer holding the prompt.
+                    onForked = { knownIds, prompt ->
+                        awaited = AwaitedSession(current.machine, knownIds, prompt)
+                        go(Screen.Sessions)
+                    },
+                    initialDraft = openingDraft?.takeIf { it.sessionId == current.sessionId }?.text,
+                    onDraftTaken = { openingDraft = null },
                     modifier = Modifier.fillMaxSize().background(Tokens.Bg),
                 )
                 Screen.Sessions -> SessionsScreen(
