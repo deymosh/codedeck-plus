@@ -7,12 +7,13 @@
  */
 import * as path from 'node:path';
 import type { OpenCodeClient, PermissionAsked, PermissionRule, SessionInfo, V2Event } from '@opencode/client';
+import { findForkPrompt, forkPointMissing } from '../../sdk/fork';
 import { parseSlashCommand } from '../../sdk/commands';
 import type { DriverSession, SessionContext, SessionMcpState } from '../../sdk/driver';
 import { PartialCoalescer } from '../../sdk/partial';
 import { PERMISSION_ALLOW, PERMISSION_ALLOW_ALWAYS, PERMISSION_DENY, toolLocations, unknownToolReporter } from '../../sdk/tools';
 import { newTranslateContext, type TranslateContext } from '../../sdk/transcript';
-import type { Persona, SessionOption, SlashCommand, StartSession, Subagent, TaskStatus, UsageData } from '../../sdk/types';
+import type { ForkPoint, Persona, SessionOption, SlashCommand, StartSession, Subagent, TaskStatus, UsageData } from '../../sdk/types';
 import { opencodeEventToEntries, QUESTION_TOOL, SHELL_TOOL, toolCallDiffs, toolResultText, type OpenCodeEvent } from './adapter';
 import {
   contextTokens,
@@ -222,9 +223,11 @@ export class OpenCodeSession implements DriverSession {
       // With no model named, the session runs the default the phone was
       // shown, set on the session — never whatever OpenCode would pick on
       // its own (the last model used, possibly one with no credential).
-      // A resumed conversation already ran on its model; only a new start is
-      // checked against what the providers offer.
-      const catalogRead: Promise<OpenCodeCatalog> = !params.model || !params.resume ? this.catalog() : Promise.resolve({ models: [] });
+      // A resumed conversation already ran on its model, and a fork's copy
+      // runs on the one its source did; only a new start is checked against
+      // what the providers offer.
+      const continued = Boolean(params.resume || params.fork);
+      const catalogRead: Promise<OpenCodeCatalog> = !params.model || !continued ? this.catalog() : Promise.resolve({ models: [] });
       // Subscribe BEFORE resolving/creating the session so no event in the gap
       // between "session exists" and "we started listening" is missed. The
       // stream carries every location, so this session filters by sessionID.
@@ -233,7 +236,7 @@ export class OpenCodeSession implements DriverSession {
       // `finish`).
       const [catalog, client] = await Promise.all([catalogRead, clientPromise]);
       const stream = client.event.subscribe({ signal: this.abortController.signal });
-      if (params.model && !params.resume) {
+      if (params.model && !continued) {
         const refused = unsupportedModelReason(params.model, catalog.models);
         if (refused) throw new Error(refused);
       }
@@ -253,7 +256,7 @@ export class OpenCodeSession implements DriverSession {
       const running = this.runningAgent();
       // A session that names none runs the one it was created on, or else
       // OpenCode's default.
-      const created = !params.resume || resumeLost;
+      const created = !continued || resumeLost;
       const recorded = session.agent ?? (created && this.mode === PLAN_MODE ? PLAN_AGENT : BUILD_AGENT);
       if (recorded !== running) {
         await client.session.switchAgent({ sessionID: session.id, agent: running }).catch(() => {});
@@ -295,6 +298,7 @@ export class OpenCodeSession implements DriverSession {
     client: OpenCodeClient,
     params: StartSession,
   ): Promise<{ session: SessionInfo; resumeLost: boolean }> {
+    if (params.fork) return { session: await this.forkSessionRemote(client, params.fork), resumeLost: false };
     if (params.resume) {
       try {
         return { session: await client.session.get({ sessionID: params.resume }), resumeLost: false };
@@ -311,6 +315,21 @@ export class OpenCodeSession implements DriverSession {
       }
     }
     return { session: await this.createSessionRemote(client), resumeLost: Boolean(params.resume) };
+  }
+
+  /** A copy of the conversation `point` names, cut before its prompt:
+   *  OpenCode's `before` is that user message, which the copy leaves out. */
+  private async forkSessionRemote(client: OpenCodeClient, point: ForkPoint): Promise<SessionInfo> {
+    const prompts = await userMessages(client, point.from).catch((err: unknown) => {
+      throw new Error(`OpenCode could not read session ${point.from} to fork it: ${formatOpenCodeError(err)}`);
+    });
+    const at = findForkPrompt(prompts, (m) => m.text, point);
+    if (at < 0) throw new Error(forkPointMissing(point));
+    try {
+      return await client.session.fork({ sessionID: point.from, before: prompts[at]!.id });
+    } catch (err) {
+      throw new Error(`OpenCode could not fork session ${point.from}: ${formatOpenCodeError(err)}`);
+    }
   }
 
   /** Created untitled, so OpenCode names it after its first message, on the
@@ -352,7 +371,7 @@ export class OpenCodeSession implements DriverSession {
     params: StartSession,
     resumeLost: boolean,
   ): Promise<void> {
-    if (params.resume && !resumeLost && session.agent && (await this.selectableAgent(client, session.agent))) {
+    if ((params.resume || params.fork) && !resumeLost && session.agent && (await this.selectableAgent(client, session.agent))) {
       this.persona = session.agent;
       return;
     }
@@ -1305,4 +1324,18 @@ interface FormInfoLike {
 export interface OpenCodeSessionOptions {
   /** The models a session may choose from, and its default. */
   catalog?: () => Promise<OpenCodeCatalog>;
+}
+
+/** A session's user messages, oldest first, every page of them. */
+async function userMessages(client: OpenCodeClient, sessionID: string): Promise<Array<{ id: string; text: string }>> {
+  const found: Array<{ id: string; text: string }> = [];
+  let cursor: string | undefined;
+  do {
+    // The order is the first page's: a cursor carries it, and the server
+    // refuses the two together.
+    const page = await client.message.list(cursor ? { sessionID, cursor } : { sessionID, type: 'user', order: 'asc', limit: 200 });
+    for (const m of page.data) if (m.type === 'user') found.push({ id: m.id, text: m.text });
+    cursor = page.data.length > 0 ? (page.cursor.next ?? undefined) : undefined;
+  } while (cursor);
+  return found;
 }

@@ -558,6 +558,8 @@ export class OpenCodeDriver implements Driver {
         interrupt: true,
         // OpenCode's prompt delivery defaults to `steer`: the next safe step boundary.
         steer: true,
+        // `session.fork` copies the conversation before a user message.
+        fork: true,
         commands: true,
         plugins: true,
         mcp: true,
