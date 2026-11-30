@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
-import { askPlugin, bridgeSocketPath, listSessionCommands, runSessionCommand, steerSession } from '../bridge';
+import { askPlugin, bridgeSocketPath, forkAt, forkPrompts, listSessionCommands, NOT_LIVE, runSessionCommand, steerSession } from '../bridge';
 import { BRIDGE_SOCKET_ENV, HARNESS_PLUGIN, QUESTION_MARKER, installHarnessPlugin } from '../plugin';
 import { parseQuestionLine, planReviewOf, toAnswerItems, toQuestionSpecs } from '../questions';
 
@@ -20,7 +20,11 @@ const socketPathIn = (dir: string): string =>
 
 /** A stand-in for the harness's plugin context: the two services the plugin
  *  asks for, the effect disposer, and a logger. */
-function pluginContext(commands: unknown, agents: { get: (id: string) => unknown } = { get: () => ({ id: 'a1' }) }) {
+function pluginContext(
+  commands: unknown,
+  agents: { get: (id: string) => unknown } = { get: () => ({ id: 'a1' }) },
+  services: Record<string, unknown> = {},
+) {
   const cleanups: Array<() => void> = [];
   /** What the plugin registered with `ctx.on`, by event name. */
   const listeners = new Map<string, (payload: never, next: () => never) => unknown>();
@@ -28,7 +32,7 @@ function pluginContext(commands: unknown, agents: { get: (id: string) => unknown
     cleanups,
     listeners,
     ctx: {
-      get: (service: string) => (service === 'commands' ? commands : service === 'agents' ? agents : undefined),
+      get: (service: string) => (service === 'commands' ? commands : service === 'agents' ? agents : services[service]),
       on: (event: string, listener: (payload: never, next: () => never) => unknown) => {
         listeners.set(event, listener);
       },
@@ -45,6 +49,7 @@ async function runPlugin(
   profileDir: string,
   commandService: unknown,
   agents: { get: (id: string) => unknown } = { get: () => ({ id: 'a1' }) },
+  services: Record<string, unknown> = {},
 ): Promise<{
   cleanups: Array<() => void>;
   socket: string;
@@ -59,7 +64,7 @@ async function runPlugin(
   };
   expect(module.name).toBe('codedeck-bridge');
   expect(module.inject).toEqual(['agents', 'commands', 'userQuestions']);
-  const { ctx, cleanups, listeners } = pluginContext(commandService, agents);
+  const { ctx, cleanups, listeners } = pluginContext(commandService, agents, services);
   // The runtime names each process's socket in its environment; the plugin
   // reads it as it applies.
   process.env[BRIDGE_SOCKET_ENV] = socket;
@@ -220,6 +225,80 @@ describe('the plugin, talking to the driver', () => {
     await waitForSocket(socket);
     expect(await runSessionCommand(socket, 's1', '/compact', () => {})).toEqual({ ok: false, text: 'nothing to compact' });
     for (const cleanup of cleanups) cleanup();
+  });
+});
+
+describe('forking, through the plugin', () => {
+  /** A live session's events as the harness logs a conversation of two
+   *  prompts (0.2.2-rc.5): the prompt is spliced in before its turn opens,
+   *  and its own message carries `source.kind: "user"`. */
+  const events = [
+    { seq: 0, type: 'permission/preset', data: { preset: 'workspace-write' } },
+    { seq: 1, type: 'agent/inbox/spliced', data: { target: 'next-turn', start: 0, inserted: [] } },
+    { seq: 2, type: 'turn/start', data: { turn: 1 } },
+    { seq: 3, type: 'user/message', data: { role: 'user', content: [{ type: 'text', text: 'alpha one' }], source: { kind: 'user' } } },
+    { seq: 4, type: 'user/message', data: { role: 'user', content: [{ type: 'text', text: '<system-reminder>' }], source: { kind: 'system' } } },
+    { seq: 5, type: 'assistant/message', data: { turn: 1, step: 1, message: { role: 'assistant', content: [{ type: 'text', text: 'echo: alpha one' }] } } },
+    { seq: 6, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
+    { seq: 7, type: 'agent/inbox/spliced', data: { target: 'next-turn', start: 0, inserted: [] } },
+    { seq: 8, type: 'turn/start', data: { turn: 2 } },
+    { seq: 9, type: 'user/message', data: { role: 'user', content: [{ type: 'text', text: 'beta two' }], source: { kind: 'user' } } },
+    { seq: 10, type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } },
+  ];
+
+  it('lists the prompts with the turn end before each, and copies through one onto disk', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'codedeck-dsh-cmd-'));
+    const stored: Array<{ header: Record<string, unknown>; events: Array<{ seq: number }>; flushed: boolean; closed: boolean }> = [];
+    const source = { id: 'src', header: { cwd: '/work' }, snapshotEvents: () => events };
+    const sessions = {
+      get: (id: string) => (id === 'src' ? source : undefined),
+      // The store's own preparation of a seeded session, without entering it.
+      prepare: (id: string, options: { seed: Array<{ seq: number }>; inheritedEventCount: number; meta: Record<string, unknown> }) => ({
+        id,
+        header: { id, ...options.meta },
+        inheritedEventCount: options.inheritedEventCount,
+        snapshotEvents: () => options.seed,
+      }),
+    };
+    const sessionPersistence = {
+      create: async (header: Record<string, unknown>) => {
+        const entry = { header, events: [] as Array<{ seq: number }>, flushed: false, closed: false };
+        stored.push(entry);
+        return {
+          append: async (batch: Array<{ seq: number }>) => void entry.events.push(...batch),
+          flush: async () => void (entry.flushed = true),
+          close: async () => void (entry.closed = true),
+        };
+      },
+    };
+    const { cleanups, socket } = await runPlugin(dir, { list: () => [], execute: () => Promise.resolve(undefined) }, undefined, {
+      sessions,
+      sessionPersistence,
+    });
+    await waitForSocket(socket);
+    // The seed is built by the harness the plugin runs in: the one this repo pins.
+    const argv = process.argv[1] ?? '';
+    process.argv[1] = fileURLToPath(new URL('../../../../node_modules/@deepseek-ai/dsh/lib/bin.js', import.meta.url));
+    try {
+      expect((await forkPrompts(socket, 'src', () => {}))?.prompts).toEqual([
+        { text: 'alpha one', through: -1 },
+        { text: 'beta two', through: 6 },
+      ]);
+      const copy = await forkAt(socket, 'src', 6, () => {});
+      expect(copy).toMatch(/^session-/);
+      expect(stored).toHaveLength(1);
+      expect(stored[0]!.header).toMatchObject({ id: copy, cwd: '/work', isSeeded: true });
+      // Everything through the turn before the prompt, and nothing of it.
+      const seqs = stored[0]!.events.map((event) => event.seq);
+      expect(seqs.slice(0, 7)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+      expect(seqs).not.toContain(9);
+      expect(stored[0]!.flushed && stored[0]!.closed).toBe(true);
+      expect((await forkPrompts(socket, 'gone', () => {}))?.error).toBe(NOT_LIVE);
+      await expect(forkAt(socket, 'src', 42, () => {})).rejects.toThrow(/no event 42/);
+    } finally {
+      process.argv[1] = argv;
+      for (const cleanup of cleanups) cleanup();
+    }
   });
 });
 

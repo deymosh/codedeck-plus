@@ -76,13 +76,19 @@ const SOCKET_ENV = '${BRIDGE_SOCKET_ENV}';
 let userMessageFactory;
 function userMessageConstructor() {
   userMessageFactory ??= (async () => {
-    // Through its real path, as node resolved the CLI itself: an installed
-    // CLI is often a link into a package store, whose neighbours are there.
-    const harness = createRequire(realpathSync(path.resolve(process.argv[1] ?? '.')));
-    const llm = await import(pathToFileURL(harness.resolve('@deepseek-ai/dsh-llm')).href);
+    const llm = await harnessModule('@deepseek-ai/dsh-llm');
     return typeof llm.createUserMessage === 'function' ? llm.createUserMessage : undefined;
   })().catch(() => undefined);
   return userMessageFactory;
+}
+
+/** One of the harness's own packages, out of the installation this process
+ *  runs: through the CLI's real path, as node resolved the CLI itself — an
+ *  installed CLI is often a link into a package store, whose neighbours are
+ *  there. */
+async function harnessModule(name) {
+  const harness = createRequire(realpathSync(path.resolve(process.argv[1] ?? '.')));
+  return import(pathToFileURL(harness.resolve(name)).href);
 }
 
 /**
@@ -185,6 +191,15 @@ export function apply(ctx) {
   }, 'codedeck.bridge');
 }
 
+/** A user message's text: its text parts, joined. */
+function textOf(message) {
+  const content = Array.isArray(message?.content) ? message.content : [];
+  return content
+    .filter((part) => part?.type === 'text' && typeof part.text === 'string')
+    .map((part) => part.text)
+    .join('');
+}
+
 /** One socket request: what a session can run, running a line of it, a
  *  message for the running turn, or the answer to a question. */
 async function respond(ctx, connection, line, pending) {
@@ -208,6 +223,65 @@ async function respond(ctx, connection, line, pending) {
       if (request.answer === undefined) job.reject(new Error('the user did not answer'));
       else job.resolve({ answers: request.answer });
       reply({ id, ok: true });
+      return;
+    }
+    if (request.method === 'prompts' || request.method === 'fork') {
+      const sessions = ctx.get('sessions');
+      const source = sessions?.get(request?.sessionId);
+      if (source === undefined || typeof source.snapshotEvents !== 'function') {
+        reply({ id, ok: false, error: 'no live session with that id' });
+        return;
+      }
+      const events = source.snapshotEvents();
+      if (request.method === 'prompts') {
+        // Each prompt the user sent, with where a copy that leaves it out
+        // ends: the end of the last turn before it (-1 before the first
+        // turn). Cutting any later would keep the opened turn the prompt
+        // was spliced into, with nothing in it.
+        let through = -1;
+        const prompts = [];
+        for (const event of events) {
+          if (event?.type === 'turn/end') through = event.seq;
+          else if (event?.type === 'user/message' && event.data?.source?.kind === 'user') {
+            prompts.push({ text: textOf(event.data), through });
+          }
+        }
+        reply({ id, ok: true, prompts });
+        return;
+      }
+      // The copy is built as the store's own fork builds one (its boundary is
+      // inclusive), then written to storage the way the harness imports a
+      // conversation, without ever going live: ACP opens a session from
+      // storage, and refuses one that is live already.
+      const through = Number(request.through);
+      if (!Number.isSafeInteger(through) || through < 0 || events[through]?.seq !== through) {
+        reply({ id, ok: false, error: 'no event ' + String(request.through) + ' to cut the conversation at' });
+        return;
+      }
+      const persistence = ctx.get('sessionPersistence');
+      if (persistence === undefined) {
+        reply({ id, ok: false, error: 'this harness keeps no sessions on disk' });
+        return;
+      }
+      const { buildForkSeed } = await harnessModule('@deepseek-ai/dsh-session');
+      const header = source.header ?? {};
+      const child = sessions.prepare('session-' + randomUUID(), {
+        seed: buildForkSeed(events, through),
+        inheritedEventCount: through + 1,
+        meta: {
+          ...(header.cwd === undefined ? {} : { cwd: header.cwd }),
+          isSeeded: true,
+          ...(header.agentPreset === undefined ? {} : { agentPreset: header.agentPreset }),
+        },
+      });
+      const handle = await persistence.create(child.header, { inheritedEventCount: child.inheritedEventCount });
+      try {
+        await handle.append(child.snapshotEvents());
+        await handle.flush();
+      } finally {
+        await handle.close();
+      }
+      reply({ id, ok: true, sessionId: child.id });
       return;
     }
     const agent = ctx.get('agents')?.get(request?.sessionId);
