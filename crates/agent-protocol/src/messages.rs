@@ -222,6 +222,12 @@ pub struct StartSession {
     /// `info.nativeSessionId`); absent = start a fresh conversation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume: Option<String>,
+    /// Start on a copy of another conversation cut before one of its prompts
+    /// (agents with `supports.fork`); never set together with `resume`. The
+    /// copy's id is reported in `info.nativeSessionId` like any other, and
+    /// the source conversation is left as it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fork: Option<ForkPoint>,
     /// Stored values of this agent's credentials, by [`CredentialSpec`] id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub credentials: BTreeMap<String, Secret>,
@@ -231,6 +237,26 @@ pub struct StartSession {
     pub env: BTreeMap<String, Secret>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider: Option<ProviderBinding>,
+}
+
+/// Where a forked session starts: conversation `from` (an earlier
+/// `info.nativeSessionId`), up to and not including the user message the
+/// user sent as `text`.
+///
+/// `text` is what the user typed. The agent may hold more than that in the
+/// message — the bridge can have appended a request of its own after a blank
+/// line (`text` + `"\n\n<!--"` …) — so a message is the prompt when, trimmed,
+/// it equals `text` trimmed or begins with it followed by that suffix.
+/// `occurrence` picks among messages that match: 0 is the first.
+///
+/// A driver that cannot find the prompt ends the session with an `error`
+/// (never `resumeLost`: the source is not lost, only the point).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ForkPoint {
+    pub from: String,
+    pub text: String,
+    pub occurrence: u32,
 }
 
 // --- what a session reports ---

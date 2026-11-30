@@ -40,6 +40,7 @@ pub fn browser_may_send(msg: &PhoneToBridge) -> bool {
         | PhoneToBridge::SyncRequest(_)
         | PhoneToBridge::SyncAck(_)
         | PhoneToBridge::CreateSession(_)
+        | PhoneToBridge::ForkSession(_)
         | PhoneToBridge::RefreshSessions(_)
         | PhoneToBridge::CloseSession(_)
         | PhoneToBridge::Interrupt(_)

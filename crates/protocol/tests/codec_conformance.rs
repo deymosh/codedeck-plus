@@ -110,6 +110,7 @@ fn p2b_type(m: &PhoneToBridge) -> &'static str {
         PhoneToBridge::SyncRequest(_) => "sync-request",
         PhoneToBridge::SyncAck(_) => "sync-ack",
         PhoneToBridge::CreateSession(_) => "create-session",
+        PhoneToBridge::ForkSession(_) => "fork-session",
         PhoneToBridge::RefreshSessions(_) => "refresh-sessions",
         PhoneToBridge::CloseSession(_) => "close-session",
         PhoneToBridge::Interrupt(_) => "interrupt",
@@ -149,7 +150,7 @@ fn p2b_type(m: &PhoneToBridge) -> &'static str {
         PhoneToBridge::WebBrowserSignOut(_) => "web-browser-sign-out",
     }
 }
-const P2B_TYPES: usize = 46;
+const P2B_TYPES: usize = 47;
 
 /// Every bridge→phone message type, by wire name (see [`p2b_type`]).
 fn b2p_type(m: &BridgeToPhone) -> &'static str {

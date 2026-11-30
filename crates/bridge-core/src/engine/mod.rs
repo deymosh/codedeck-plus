@@ -20,6 +20,7 @@
 //! - secrets are never logged and never sent to a phone.
 
 mod accounts;
+mod fork;
 mod host;
 mod mcp;
 mod pairing;

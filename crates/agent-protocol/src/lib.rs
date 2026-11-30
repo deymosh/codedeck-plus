@@ -62,6 +62,9 @@ mod tests {
         assert_eq!(s.credentials["anthropic_api_key"].expose(), "sk");
         assert_eq!(s.persona.as_deref(), Some("review"));
         bridge_rt(json!({"v":1,"id":"3","kind":"start-session","payload":{"sessionId":"s","agent":"fake","cwd":"/"}}));
+        bridge_rt(json!({"v":1,"id":"3b","kind":"start-session","payload":{
+            "sessionId":"s2","agent":"fake","cwd":"/","fork":{"from":"native-1","text":"fix it","occurrence":1}
+        }}));
         bridge_rt(json!({"v":1,"id":"4","kind":"end-session","payload":{"sessionId":"s"}}));
         bridge_rt(json!({"v":1,"id":"4b","kind":"delete-conversation","payload":{
             "sessionId":"s","agent":"claude-code","cwd":"/w","conversationId":"native-1"
@@ -116,16 +119,16 @@ mod tests {
         host_rt(json!({"v":1,"id":"1","kind":"initialized","payload":{"hostVersion":"1","agents":[{
             "id":"claude-code","displayName":"Claude Code",
             "modes":[{"id":"plan","label":"Plan"}],"efforts":[],"defaultMode":"default",
-            "supports":{"models":true,"usage":true,"providers":true,"providerModels":false,"interrupt":true,"steer":false,"commands":true,"plugins":true,"mcp":true,"tasks":true,"permissionRules":false,"accounts":false,"personas":false},
+            "supports":{"models":true,"usage":true,"providers":true,"providerModels":false,"interrupt":true,"steer":false,"fork":false,"commands":true,"plugins":true,"mcp":true,"tasks":true,"permissionRules":false,"accounts":false,"personas":false},
             "credentials":[{"id":"anthropic_api_key","label":"Anthropic API key","envVar":"ANTHROPIC_API_KEY"}],
             "install":{"state":"ready"}
         },{
             "id":"opencode","displayName":"OpenCode","modes":[],"efforts":[],"defaultPersona":"build",
-            "supports":{"models":false,"usage":false,"providers":false,"providerModels":true,"interrupt":true,"steer":false,"commands":false,"plugins":false,"mcp":false,"tasks":false,"permissionRules":true,"accounts":false,"personas":true},
+            "supports":{"models":false,"usage":false,"providers":false,"providerModels":true,"interrupt":true,"steer":false,"fork":false,"commands":false,"plugins":false,"mcp":false,"tasks":false,"permissionRules":true,"accounts":false,"personas":true},
             "credentials":[],"unavailableReason":"The OpenCode server failed to start","install":{"state":"ready","removable":true}
         },{
             "id":"deepseek-harness","displayName":"DeepSeek Harness","modes":[],"efforts":[],
-            "supports":{"models":false,"usage":false,"providers":false,"providerModels":false,"interrupt":false,"steer":false,"commands":false,"plugins":false,"mcp":false,"tasks":false,"permissionRules":false,"accounts":false,"personas":false},
+            "supports":{"models":false,"usage":false,"providers":false,"providerModels":false,"interrupt":false,"steer":false,"fork":false,"commands":false,"plugins":false,"mcp":false,"tasks":false,"permissionRules":false,"accounts":false,"personas":false},
             "credentials":[],"install":{"state":"not_installed"}
         }]}}));
         host_rt(json!({"v":1,"id":"2","kind":"ack"}));
@@ -173,7 +176,7 @@ mod tests {
         let placeholder = |install: serde_json::Value| {
             json!({"v":1,"kind":"agent-changed","payload":{"agent":{
                 "id":"opencode","displayName":"OpenCode","modes":[],"efforts":[],
-                "supports":{"models":false,"usage":false,"providers":false,"providerModels":false,"interrupt":false,"steer":false,"commands":false,"plugins":false,"mcp":false,"tasks":false,"permissionRules":false,"accounts":false,"personas":false},
+                "supports":{"models":false,"usage":false,"providers":false,"providerModels":false,"interrupt":false,"steer":false,"fork":false,"commands":false,"plugins":false,"mcp":false,"tasks":false,"permissionRules":false,"accounts":false,"personas":false},
                 "credentials":[],"install":install}}})
         };
         let changed = host_rt(placeholder(json!({"state":"installing"})));

@@ -619,6 +619,9 @@ impl Engine {
                 StartKind::Create => None,
                 StartKind::Resume | StartKind::Restart => rec.native_session_id.clone(),
             },
+            // Only while the agent has not yet said which copy it made: once
+            // it has, the session continues that copy like any other.
+            fork: run.fork.clone().filter(|_| rec.native_session_id.is_none()),
             credentials: self.credentials.agents.get(&rec.agent).cloned().unwrap_or_default(),
             env,
             provider,
