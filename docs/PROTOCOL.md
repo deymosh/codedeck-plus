@@ -145,6 +145,19 @@ shared by every bridge that runs it.
   appearing in a heartbeat's `sessions[]`. A bridge that restarts while a
   creation is pending answers it with `session-failed` at its first
   heartbeat.
+- **Fork:** `fork-session {sessionId, seq}` creates a session that continues
+  the source's conversation up to, not including, the prompt at transcript
+  entry `seq` (the user's own message), answered as `create-session` is. The
+  new session takes the source's agent, directory, model, mode, effort,
+  persona and provider profile, its title with ` (fork)`, and its transcript
+  entries before `seq`, renumbered from 1 and stored without being sent: a
+  client fetches them as it fetches any transcript. The source is left as it
+  was, and so is the working tree both share. The bridge refuses (as
+  `session-failed`) while the source's turn runs, for an entry that is not
+  the user's message, and for a conversation the agent never named. Forking
+  at the first prompt needs nothing of the agent — the new session starts
+  fresh — so every agent can; any later prompt needs `supports.fork`. The
+  client puts the prompt back in the new session's composer.
 - **Ordering:** each `sessions` list carries `rev`, strictly greater than the
   last one the bridge published (its clock in ms, kept ahead of the stored
   last one, so a restart or a clock set back cannot lower it). The same list
@@ -970,7 +983,7 @@ The bridge's ids are `b1, b2, …`; the host's are `h1, h2, …`.
 | Request | Reply |
 |---|---|
 | `initialize {bridgeVersion}` | `initialized {hostVersion, agents: AgentInfo[]}` |
-| `start-session {sessionId, agent, cwd, mode?, effort?, model?, persona?, resume?, credentials, env, provider?}` | `ack` once starting (progress follows as events), or `error` |
+| `start-session {sessionId, agent, cwd, mode?, effort?, model?, persona?, resume?, fork?, credentials, env, provider?}` | `ack` once starting (progress follows as events), or `error`. `fork {from, text, occurrence}` (agents with `supports.fork`, never with `resume`): start on a copy of conversation `from` that ends before the user message typed as `text` — the `occurrence`-th of the messages that match (0 = first); a message matches when, trimmed, it is `text` or `text` followed by the bridge's own request after a blank line (`src/sdk/fork.ts`). The copy's id comes back in `info.nativeSessionId`; a prompt the driver cannot find ends the session with an `error`, never `resumeLost` |
 | `end-session {sessionId}` | `ack`; no `ended` follows |
 | `delete-conversation {sessionId, agent, cwd, conversationId}` | `ack` once the agent's own record of a deleted session's conversation is gone (also when there was none), after `sessionId` finished ending; or `error` |
 | `prompt {sessionId, text}` | `ack` |
@@ -1063,7 +1076,11 @@ restart.
    (`providers`: bound to a session through `StartSession.provider`;
    `providerModels`: added to its models through `setProviders()`), and
    implement `listProviderModels()` and `checkProvider()` with the API the
-   agent speaks to an endpoint (`src/sdk/providerApi.ts`).
+   agent speaks to an endpoint (`src/sdk/providerApi.ts`). An agent that can
+   copy a conversation up to a message sets `supports.fork` and starts a
+   session with `StartSession.fork` on such a copy, finding the prompt with
+   `findForkPrompt` (`src/sdk/fork.ts`); each driver's own notes say how its
+   agent copies one.
 3. Export a `DriverModule` (`src/sdk/module.ts`) from the folder's
    `module.ts`: the agent's id, how its driver is built from the
    environment, and its runtime (what the machine already has, and how to
