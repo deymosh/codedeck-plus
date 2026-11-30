@@ -324,6 +324,38 @@ async fn a_phone_drives_the_real_bridge_through_a_relay() {
                 .await;
             }
 
+            // --- a fork at the second prompt: a new session holding the
+            // first exchange, which the phone fetches, on a copy of the
+            // fake agent's conversation that has only the first prompt ---
+            {
+                let second = phone_rows(&store, &machine, &session)
+                    .await
+                    .into_iter()
+                    .find(|(_, e)| e["role"] == "user" && e["text"] == "permission rm -rf build")
+                    .map(|(seq, _)| seq)
+                    .expect("the second prompt's entry");
+                core.dispatch(Intent::ForkSession { machine: machine.clone(), session_id: session.clone(), seq: second }).await;
+                let fork = until("the fork to appear", || async {
+                    core.machines_view().await.machines.get(&machine)?.sessions.keys().find(|id| **id != session).cloned()
+                })
+                .await;
+                core.dispatch(Intent::SelectSession { machine: machine.clone(), session_id: Some(fork.clone()) }).await;
+                until("the copied exchange on the phone", || async {
+                    has_text(&store, &machine, &fork, "echo: hello").await.then_some(())
+                })
+                .await;
+                assert!(!has_text(&store, &machine, &fork, "permission").await, "nothing from the prompt on");
+                send(&core, &machine, &fork, "history", "in-f").await;
+                let history = until("the copy's own history", || async {
+                    let rows = phone_rows(&store, &machine, &fork).await;
+                    rows.iter()
+                        .find_map(|(_, e)| e["text"].as_str().filter(|t| t.starts_with("history: ")).map(str::to_string))
+                })
+                .await;
+                assert!(history.starts_with("history: hello") && !history.contains("permission"), "the copy holds only what came before: {history}");
+                core.dispatch(Intent::SelectSession { machine: machine.clone(), session_id: Some(session.clone()) }).await;
+            }
+
             // --- restart: the session resumes, the phone catches up ---
             bridge.stop().await;
             let bridge = start_bridge(&relay, home.path(), workspace.path());
