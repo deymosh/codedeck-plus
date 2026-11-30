@@ -18,7 +18,7 @@ use client_core::stores::pairing::{
 use client_core::stores::terminals::{InputStep, InputTransport};
 use client_core::stores::ui::{UiEffect, UndoToast};
 use protocol::commands::{
-    AccountActionMsg, AccountsRequestMsg, AgentActionMsg, BareMsg, CreateFolderMsg, CreateSessionMsg, InputMsg, McpActionMsg, McpRequestMsg, ModelsRequestMsg, PermissionResponseMsg, PermissionRulesRemoveMsg, PermissionRulesRequestMsg, PersonasRequestMsg,
+    AccountActionMsg, AccountsRequestMsg, AgentActionMsg, BareMsg, CreateFolderMsg, CreateSessionMsg, ForkSessionMsg, InputMsg, McpActionMsg, McpRequestMsg, ModelsRequestMsg, PermissionResponseMsg, PermissionRulesRemoveMsg, PermissionRulesRequestMsg, PersonasRequestMsg,
     PhoneToBridge, PlanResponseMsg, QueuedAction, QueuedActionMsg, PluginActionMsg, PluginsRequestMsg, ProviderProfileWrite, QuestionAnswer,
     QuestionResponseMsg, SessionIdMsg, SessionMcpToggleMsg, SetCredentialsMsg, SetOptionMsg, SetProviderProfileMsg,
     StopTaskMsg, TerminalIdMsg, TerminalResizeMsg, WebBrowserSignOutMsg, WebSignInMsg,
@@ -306,6 +306,13 @@ pub enum Intent {
     CloseSession {
         machine: String,
         session_id: String,
+    },
+    /// A new session from `session_id`'s conversation before the prompt at
+    /// `seq`; answered as `CreateSession` is.
+    ForkSession {
+        machine: String,
+        session_id: String,
+        seq: u64,
     },
     CreateSession {
         machine: String,
@@ -867,6 +874,9 @@ pub fn apply(
                 session_id,
             }),
         ),
+        Intent::ForkSession { machine, session_id, seq } => {
+            r.send(&machine, PhoneToBridge::ForkSession(ForkSessionMsg { session_id, seq }))
+        }
         Intent::CreateSession {
             machine,
             agent,
