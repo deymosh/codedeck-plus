@@ -19,6 +19,7 @@
  *    reports a diff as the permission request's own content, not with the
  *    result, and its completed call carries text only.
  */
+import * as path from 'node:path';
 import type { RequestPermissionRequest, RequestPermissionResponse, SessionConfigOption, SessionUpdate } from '@agentclientprotocol/sdk';
 import type { Driver, DriverSession, PluginManager, SessionContext, SessionMcpState } from '../../sdk/driver';
 import type { ProviderHttp } from '../../sdk/net';
@@ -697,7 +698,7 @@ export class QwenDriver implements Driver {
         `${QWEN_LABEL} has no AI provider on this machine — add an OpenAI-compatible provider profile for it, then start the session again.`,
       );
     }
-    return new QwenSession(params, ctx, {
+    return new QwenSession({ ...params, cwd: qwenCwd(params.cwd) }, ctx, {
       runtime: this.options.runtime,
       baseEnv: this.options.baseEnv ?? process.env,
       providers: () => this.providers,
@@ -880,4 +881,16 @@ function str(value: unknown): string {
 
 function reason(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * The session's directory as Qwen Code stores it. Qwen writes a
+ * conversation's directory as Windows spells it (`C:\w\app`) and later
+ * opens a conversation from disk only for that same string, so one started
+ * under `C:/w/app` could not be resumed once its process had gone (0.28.7:
+ * `Resource not found`). A Windows drive path is therefore handed over with
+ * Windows's separators; any other path is left as it is.
+ */
+export function qwenCwd(cwd: string): string {
+  return /^[A-Za-z]:[\\/]/.test(cwd) ? path.win32.normalize(cwd) : cwd;
 }

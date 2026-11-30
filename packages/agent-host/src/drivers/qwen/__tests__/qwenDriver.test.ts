@@ -738,6 +738,16 @@ describe('QwenSession resume', () => {
     expect(ctx.entries()).toEqual([]);
   });
 
+  it('opens a stored conversation under a Windows directory spelled with forward slashes', async () => {
+    // Qwen Code stores the directory as Windows spells it and finds a
+    // conversation on disk only for that same string (0.28.7).
+    const ready = withDriver();
+    ready.agent.storeConversation('old-session', 'C:\\w\\app', ['first']);
+    const ctx = await started(ready, { resume: 'old-session', cwd: 'C:/w/app' });
+    expect(ready.agent.newSessions).toEqual([]);
+    expect(ctx.entries()).toEqual([]);
+  });
+
   it('starts fresh with a notice when the conversation is gone', async () => {
     const ready = withDriver();
     ready.agent.resumeError = 'session is not resumable: old-session';
