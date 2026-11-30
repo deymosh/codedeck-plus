@@ -95,6 +95,12 @@ interface SessionRecord {
   title: string;
   /** How many turns ran in it (Qwen Code turns them into branch points). */
   turns: number;
+  /** What each turn was prompted with, oldest first. */
+  prompts: string[];
+  /** Open in the process: Qwen Code branches and groups only an open
+   *  conversation, and opens one from disk only for the `cwd` it was
+   *  stored under, spelled the same. */
+  loaded: boolean;
 }
 
 /** What differs between the two real agents, verified by the probes above. */
@@ -452,7 +458,7 @@ export class FakeAgent {
         }
         this.newSessions.push(params);
         const sessionId = `s${this.newSessions.length}`;
-        this.sessions.push({ sessionId, cwd: String(params.cwd ?? ''), closed: false, title: '(session)', turns: 0 });
+        this.sessions.push({ sessionId, cwd: String(params.cwd ?? ''), closed: false, title: '(session)', turns: 0, prompts: [], loaded: true });
         this.reply(id, this.sessionState(sessionId));
         return;
       }
@@ -470,9 +476,16 @@ export class FakeAgent {
         const sessionId = String(params.sessionId);
         const record = this.sessions.find((entry) => entry.sessionId === sessionId);
         if (record === undefined) {
-          this.sessions.push({ sessionId, cwd: String(params.cwd ?? ''), closed: false, title: '(session)', turns: 0 });
+          this.sessions.push({ sessionId, cwd: String(params.cwd ?? ''), closed: false, title: '(session)', turns: 0, prompts: [], loaded: true });
+        } else if (!record.loaded && this.acpProfile === 'qwen' && record.cwd !== params.cwd) {
+          // Verified on 0.28.7: a conversation stored under a Windows path
+          // is not found for the same path with forward slashes — the
+          // strings are compared.
+          this.rawErrorReply(id, { code: -32002, message: `Resource not found: session:${sessionId}`, data: { uri: `session:${sessionId}` } });
+          return;
         } else {
           record.closed = false;
+          record.loaded = true;
         }
         this.reply(id, this.sessionState(sessionId, false));
         return;
@@ -584,6 +597,7 @@ export class FakeAgent {
           const record = this.sessions.find((entry) => entry.sessionId === sessionId);
           if (record !== undefined) {
             record.turns += 1;
+            record.prompts.push(text);
             if (record.title === '(session)' && text.trim() !== '') record.title = text.trim();
           }
           this.reply(id, { stopReason: stop, ...(record ? this.profile.promptResult(record) : {}) });
@@ -591,7 +605,69 @@ export class FakeAgent {
         return;
       }
       default:
+        if (this.acpProfile === 'qwen' && this.qwenHistory(id, method, params)) return;
         this.errorReply(id, -32601, `Method not found: ${method}`);
+    }
+  }
+
+  /** A conversation on disk and not open in the process, as one from an
+   *  earlier run of the agent is. */
+  storeConversation(sessionId: string, cwd: string, prompts: string[]): void {
+    this.sessions.push({ sessionId, cwd, closed: true, title: prompts[0] ?? '(session)', turns: prompts.length, prompts: [...prompts], loaded: false });
+  }
+
+  /** Every conversation's prompts, by id. */
+  promptsOf(sessionId: string): string[] | undefined {
+    return this.sessions.find((entry) => entry.sessionId === sessionId)?.prompts;
+  }
+
+  /**
+   * Qwen Code's own view of a conversation's history and its branch, as
+   * 0.28.7 answered them (drivers/qwen/fork.ts states the shapes): the turn
+   * index reads the file of the project `cwd` names, the groups and the
+   * branch need the conversation open, and only a turn's checkpoint record
+   * is a point a branch takes. The branch is a new conversation on disk.
+   */
+  private qwenHistory(id: number | string, method: string, params: Record<string, unknown>): boolean {
+    const sessionId = String(params.sessionId);
+    const record = this.sessions.find((entry) => entry.sessionId === sessionId);
+    const turnId = (i: number) => `${sessionId}-turn-${i}`;
+    const missing = (code: number) =>
+      this.rawErrorReply(id, { code, message: `Resource not found: session:${sessionId}`, data: { uri: `session:${sessionId}` } });
+    switch (method) {
+      case 'qwen/status/session/turn_index': {
+        if (record === undefined || record.cwd !== params.cwd) return missing(-32002), true;
+        const turns = record.prompts.map((text, i) => ({ ordinal: i, turnId: turnId(i), kind: 'prompt', label: qwenLabel(text) }));
+        this.reply(id, { v: 1, sessionId, snapshot: 'snapshot', totalTurns: turns.length, start: 0, turns });
+        return true;
+      }
+      case 'qwen/status/session/message_groups': {
+        if (record === undefined || !record.loaded) return missing(-32002), true;
+        const groups = record.prompts.map((_, i) => ({
+          id: turnId(i),
+          recordIds: [turnId(i), `${sessionId}-assistant-${i + 1}`, `${sessionId}-checkpoint-${i + 1}`, `${sessionId}-suggestion-${i + 1}`],
+        }));
+        this.reply(id, { snapshot: 'groups', groups });
+        return true;
+      }
+      case 'qwen/control/session/branch': {
+        if (record === undefined || !record.loaded) {
+          this.rawErrorReply(id, { code: -32004, message: `Session not found: ${sessionId}`, data: { errorKind: 'session_not_found', sessionId } });
+          return true;
+        }
+        const point = String(params.atRecordId ?? '');
+        const kept = point.startsWith(`${sessionId}-checkpoint-`) ? Number(point.slice(`${sessionId}-checkpoint-`.length)) : NaN;
+        if (!Number.isInteger(kept) || kept < 1 || kept > record.prompts.length) {
+          this.rawErrorReply(id, { code: -32009, message: `Invalid or inactive branch point: ${point}`, data: { errorKind: 'branch_point_invalid', recordId: point } });
+          return true;
+        }
+        const copy = `${sessionId}-branch-${this.sessions.length}`;
+        this.storeConversation(copy, record.cwd, record.prompts.slice(0, kept));
+        this.reply(id, { newSessionId: copy, title: `${record.title}(1)`, displayName: `${record.title}(1)` });
+        return true;
+      }
+      default:
+        return false;
     }
   }
 
@@ -633,7 +709,7 @@ export class FakeAgent {
     this.heldNew = undefined;
     this.newSessions.push(held.params);
     const sessionId = `s${this.newSessions.length}`;
-    this.sessions.push({ sessionId, cwd: String(held.params.cwd ?? ''), closed: false, title: '(session)', turns: 0 });
+    this.sessions.push({ sessionId, cwd: String(held.params.cwd ?? ''), closed: false, title: '(session)', turns: 0, prompts: [], loaded: true });
     this.reply(held.id, this.sessionState(sessionId));
   }
 
@@ -740,4 +816,12 @@ export class FakeAgent {
   private rawErrorReply(id: number | string, error: { code: number; message: string; data: unknown }): void {
     this.child.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id, error })}\n`);
   }
+}
+
+/** A turn's label as Qwen Code's turn index gives it: whitespace compacted,
+ *  cut to 160 code points with a trailing ellipsis. */
+function qwenLabel(text: string): string {
+  const compact = text.replace(/\s+/gu, ' ').trim();
+  const points = Array.from(compact);
+  return points.length <= 160 ? compact : `${points.slice(0, 159).join('')}\u2026`;
 }

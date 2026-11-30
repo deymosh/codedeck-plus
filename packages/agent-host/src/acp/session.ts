@@ -163,6 +163,17 @@ export abstract class AcpSession<
     this.enqueue(text);
   }
 
+  /**
+   * A copy of the conversation `point` names, cut before its prompt: the
+   * copy's id, or null when there is nothing before the prompt to copy.
+   * Only a driver whose agent can copy a conversation (`supports.fork`)
+   * overrides it.
+   */
+  protected async forkConversation(point: NonNullable<StartSession['fork']>): Promise<string | null> {
+    void point;
+    throw new Error('Could not fork: this agent cannot copy a conversation.');
+  }
+
   /** Called once a `session/prompt` settles, however it ended, before the
    *  turn is marked complete: a driver whose messages can be steered into a
    *  running turn clears that state here. */
@@ -224,8 +235,18 @@ export abstract class AcpSession<
     modes?: SessionModeState | null;
     resumed: boolean;
   }> {
-    const resume = this.params.resume;
     const resumable = this.process?.capabilities.sessionCapabilities?.resume;
+    if (this.params.fork) {
+      // A copy is continued like any conversation; one that cannot be is an
+      // error, not a fresh start: the bridge asked for the earlier turns.
+      const copy = await this.forkConversation(this.params.fork);
+      if (copy !== null) {
+        if (resumable == null) throw new Error('Could not fork: the agent cannot open the copy it made.');
+        const resumed = await this.sessionRequest('session/resume', { sessionId: copy, cwd: this.cwd, mcpServers: [] });
+        return { sessionId: copy, configOptions: resumed.configOptions ?? [], modes: resumed.modes, resumed: true };
+      }
+    }
+    const resume = this.params.resume;
     // ACP spells "not supported" both as an absent field and as `null`;
     // only an object (even an empty one) advertises `session/resume`.
     if (resume && resumable != null) {

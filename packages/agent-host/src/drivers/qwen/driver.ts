@@ -46,6 +46,7 @@ import { ConfigVersion, type AcpProcessEvents } from '../../acp/runtime';
 import type { ToolCallMemory } from '../../acp/adapter';
 import { MAX_DIFF_LINES, toDiffLines } from '../../sdk/transcript';
 import { qwenUpdateToEntries } from './adapter';
+import { qwenForkCopy } from './fork';
 import { deleteQwenConversation } from './conversations';
 import { QwenMcp } from './mcp';
 import { mergeQwenSettings, qwenProviderEnv, qwenSettingsKey, QwenSettingsFile } from './settings';
@@ -118,6 +119,17 @@ interface QwenSessionDeps extends AcpSessionDeps<undefined, AcpProcessEvents> {
 }
 
 export class QwenSession extends AcpSession<undefined, AcpProcessEvents, QwenSessionDeps> {
+  /** Qwen Code's branch of a conversation (fork.ts). A source this process
+   *  does not have open is opened first, and stays open: nothing here can
+   *  tell whether another session of the process uses it too. */
+  protected override forkConversation(point: NonNullable<StartSession['fork']>): Promise<string | null> {
+    const ext = (method: string, params: Record<string, unknown>) => this.client.extRequest(method, params);
+    const load = async () => {
+      await this.client.request('session/resume', { sessionId: point.from, cwd: this.cwd, mcpServers: [] });
+    };
+    return qwenForkCopy(ext, load, point, this.cwd);
+  }
+
   /**
    * The session's MCP servers. Qwen Code loads them as its process starts,
    * so this reports what the running process has: a server switched off is
@@ -657,6 +669,8 @@ export class QwenDriver implements Driver {
         interrupt: true,
         // Qwen Code drains messages sent mid-turn into the running turn (see `steer`).
         steer: true,
+        // `qwen/control/session/branch` copies a conversation up to a turn (fork.ts).
+        fork: true,
         commands: true,
         plugins: true,
         mcp: true,
