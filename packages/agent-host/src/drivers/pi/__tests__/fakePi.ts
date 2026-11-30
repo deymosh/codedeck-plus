@@ -25,6 +25,12 @@
  *   up, or `agent_settled` at once for an error it does not retry — and a
  *   recovered retry ends with `auto_retry_end {success:true}` after the
  *   reply's `message_end` (recorded with a server answering 429).
+ * - `get_fork_messages` lists the user entries as `{entryId, text}`, and
+ *   `fork {entryId}` answers `{text, cancelled:false}` and turns the process
+ *   onto a new session holding what came before that entry, which a
+ *   `get_state` after it names (Pi 1.7.0, driven live on 2026-11-30: a
+ *   conversation forked at its second prompt sent the model only the
+ *   first).
  *
  * The child is a plain EventEmitter with the stdio surface `PiRpc` uses, so a
  * test can inject it through the driver's spawn seam.
@@ -52,6 +58,10 @@ export interface FakePiOptions {
   sessionFile?: string;
   model?: { provider: string; id: string; name?: string; contextWindow?: number };
   thinkingLevel?: string;
+  /** The user entries `get_fork_messages` lists. */
+  forkMessages?: Array<{ entryId: string; text: string }>;
+  /** The session a `fork` turns the process onto. */
+  forkedSessionId?: string;
   /** Exits before answering anything, as a missing `--session` does. */
   exitOnStart?: { code: number; stderr: string };
 }
@@ -86,6 +96,8 @@ export class FakePi {
   tokenClosed = false;
   private readonly options: FakePiOptions;
   private nextCall = 0;
+  /** The session a `fork` turned the process onto. */
+  private forked: string | undefined;
   private pendingDialog: { uiId: string; call: ScriptedCall } | undefined;
 
   constructor(options: FakePiOptions = {}) {
@@ -188,10 +200,23 @@ export class FakePi {
           thinkingLevel: this.options.thinkingLevel ?? 'medium',
           isStreaming: false,
           sessionFile: this.options.sessionFile ?? '/pi/sessions/x.jsonl',
-          sessionId: this.options.sessionId ?? 'pi-session-1',
+          sessionId: this.forked ?? this.options.sessionId ?? 'pi-session-1',
           messageCount: 0,
         });
         return;
+      case 'get_fork_messages':
+        this.respond(id, 'get_fork_messages', { messages: this.options.forkMessages ?? [] });
+        return;
+      case 'fork': {
+        const entry = (this.options.forkMessages ?? []).find((m) => m.entryId === command.entryId);
+        if (!entry) {
+          this.emit({ ...(typeof id === 'string' ? { id } : {}), type: 'response', command: 'fork', success: false, error: 'Invalid entry ID for forking' });
+          return;
+        }
+        this.forked = this.options.forkedSessionId ?? 'pi-fork-1';
+        this.respond(id, 'fork', { text: entry.text, cancelled: false });
+        return;
+      }
       case 'get_available_models':
         this.respond(id, 'get_available_models', {
           models: this.options.model
