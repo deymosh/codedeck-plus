@@ -560,6 +560,10 @@ export class OpenCodeDriver implements Driver {
         steer: true,
         // `session.fork` copies the conversation before a user message.
         fork: true,
+        // `session.revert.stage` restores the step's whole-tree snapshot,
+        // so files a shell command wrote are restored too.
+        revert: true,
+        revertShell: true,
         commands: true,
         plugins: true,
         mcp: true,
