@@ -246,7 +246,8 @@ keeps the previous release's lock entries and mixes two releases. Then
 --prompt /question`, read the release notes for what the driver relies on,
 account for new tools in the driver's tool table (its drift test), and
 update the fake's "verified against" header only for what was re-checked.
-`.github/workflows/agent-updates.yml` reports new releases weekly.
+`.github/workflows/agent-updates.yml` reports new releases in one issue,
+weekly and again when a merge changes the pins (closing it when none trail).
 
 ### CI and releases
 
