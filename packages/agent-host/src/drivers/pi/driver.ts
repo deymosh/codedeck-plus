@@ -348,6 +348,48 @@ export class PiSession implements DriverSession {
   }
 
   /**
+   * Catch up with a conversation Pi moved to on its own. Only an extension's
+   * command moves it (the RPC commands that do are never sent), and the
+   * bridge must learn the new id: a restart resumes whatever it holds. The
+   * new conversation may also run another model.
+   */
+  private async followConversation(): Promise<void> {
+    let state: Record<string, unknown> | undefined;
+    try {
+      state = recordOf(await this.rpc?.request('get_state'));
+    } catch (error: unknown) {
+      this.deps.log(`[pi] could not read the conversation after a command: ${error instanceof Error ? error.message : String(error)}`);
+      return;
+    }
+    const id = str(state?.sessionId);
+    if (this.ended || id === undefined || id === this.nativeSessionId) return;
+    this.nativeSessionId = id;
+    this.sessionFile = str(state?.sessionFile);
+    const model = recordOf(state?.model);
+    const label = model ? (str(model.name) ?? this.modelLabel) : this.modelLabel;
+    if (model) {
+      this.currentProvider = str(model.provider);
+      this.currentModelId = str(model.id);
+      this.contextWindow = num(model.contextWindow);
+    }
+    this.modelLabel = label;
+    this.ctx.emit({
+      type: 'info',
+      nativeSessionId: id,
+      ...(label ? { model: label } : {}),
+      ...(this.contextWindow !== undefined ? { contextWindow: this.contextWindow } : {}),
+    });
+    // The meter showed the conversation left behind. Pi reports none for one
+    // with nothing in it yet, so that one reads empty.
+    this.contextPercentage = undefined;
+    await this.refreshContext();
+    if (!this.ended && this.contextPercentage === undefined) {
+      this.contextPercentage = 0;
+      this.ctx.emit({ type: 'info', contextPercentage: 0 });
+    }
+  }
+
+  /**
    * The id of a copy of the source conversation cut before the prompt. Pi's
    * `fork` of a user entry writes a new session file holding what came
    * before that entry, leaves the source as it was, and turns the process
@@ -1083,10 +1125,18 @@ export class PiSession implements DriverSession {
       if (this.ended) return;
       // "handled": an extension command consumed the prompt, so no run
       // started — the turn is over as soon as it began.
-      if (data?.disposition === 'handled' && this.running) {
-        this.running = false;
-        this.emit([{ entryType: 'turn_complete', timestamp: now() }]);
-        this.ctx.emit({ type: 'turn', state: 'idle' });
+      if (data?.disposition === 'handled') {
+        // The turn ends here, before anything is awaited: a message sent
+        // while it still counted as running would be steered into a run
+        // that does not exist.
+        if (this.running) {
+          this.running = false;
+          this.emit([{ entryType: 'turn_complete', timestamp: now() }]);
+          this.ctx.emit({ type: 'turn', state: 'idle' });
+        }
+        // The command has run by now, and may have moved Pi to another
+        // conversation (`ctx.newSession`, `switchSession`, `fork`).
+        await this.followConversation();
       }
     } catch (error: unknown) {
       if (this.ended) return;

@@ -64,6 +64,11 @@ export interface FakePiOptions {
   forkedSessionId?: string;
   /** Exits before answering anything, as a missing `--session` does. */
   exitOnStart?: { code: number; stderr: string };
+  /** Extension commands by name: a prompt `/<name>` runs one and is
+   *  answered `handled` once it has run, with no run of its own; `switchTo`
+   *  is the conversation its `ctx.newSession` moved Pi to, which `get_state`
+   *  then names (Pi 1.7.0, driven live on 2026-12-01). */
+  extensionCommands?: Record<string, { switchTo?: string }>;
 }
 
 /** A tool call a `/tool` prompt scripts. */
@@ -99,6 +104,8 @@ export class FakePi {
   /** The session a `fork` turned the process onto. */
   private forked: string | undefined;
   private pendingDialog: { uiId: string; call: ScriptedCall } | undefined;
+  /** `get_state` replies held back by `holdState`, sent by `releaseState`. */
+  private heldState: Array<() => void> | undefined;
 
   constructor(options: FakePiOptions = {}) {
     this.options = options;
@@ -158,6 +165,18 @@ export class FakePi {
     this.child.stdout.emit('data', Buffer.from(`${JSON.stringify(record)}\n`));
   }
 
+  /** Hold every `get_state` reply from now until `releaseState`, as a busy
+   *  Pi answers late. */
+  holdState(): void {
+    this.heldState ??= [];
+  }
+
+  releaseState(): void {
+    const held = this.heldState ?? [];
+    this.heldState = undefined;
+    for (const reply of held) reply();
+  }
+
   /** Write one raw line on stdout, as a Pi that printed something else would. */
   print(line: string): void {
     this.child.stdout.emit('data', Buffer.from(`${line}\n`));
@@ -188,6 +207,10 @@ export class FakePi {
     const id = command.id;
     switch (command.type) {
       case 'get_state':
+        if (this.heldState) {
+          this.heldState.push(() => this.handle(command));
+          return;
+        }
         this.respond(id, 'get_state', {
           model: this.options.model
             ? {
@@ -246,10 +269,18 @@ export class FakePi {
         this.respond(id, 'abort');
         this.settle(true);
         return;
-      case 'prompt':
+      case 'prompt': {
+        const name = /^\/(\S+)/.exec(String(command.message ?? ''))?.[1];
+        const extensionCommand = name !== undefined ? this.options.extensionCommands?.[name] : undefined;
+        if (extensionCommand) {
+          if (extensionCommand.switchTo !== undefined) this.forked = extensionCommand.switchTo;
+          this.respond(id, 'prompt', { disposition: 'handled' });
+          return;
+        }
         this.respond(id, 'prompt', { disposition: 'started' });
         setTimeout(() => this.run(String(command.message ?? '')), 0);
         return;
+      }
       case 'steer':
         this.respond(id, 'steer', { disposition: 'queued' });
         return;
