@@ -39,8 +39,8 @@ importers:
         specifier: 2.4.3
         version: 2.4.3
       '@qwen-code/qwen-code':
-        specifier: 0.28.7
-        version: 0.28.7(@types/node@22.20.1)
+        specifier: 0.29.1
+        version: 0.29.1(@types/node@22.20.1)
       '@types/js-yaml':
         specifier: ^4.0.9
         version: 4.0.9
@@ -3787,7 +3787,6 @@ packages:
 
   '@opencode/cli@2.4.3':
     resolution: {integrity: sha512-W3QV1pej7QGMHGO39GtX43gu1SQj/SkEL/ZSU8ErpqA4UFDZ+llA1Ah55LldHHDyeJvmi1rFlJ+XBFs0Byi0Yg==}
-    cpu: [arm64, x64]
     os: [darwin, linux, win32]
     hasBin: true
 
@@ -3909,12 +3908,12 @@ packages:
   '@protobufjs/utf8@1.1.2':
     resolution: {integrity: sha512-b1UQwcEZ4yCnMCD8DAL1VlbvBJE9/IX4FTIp7BG1xYpf29SLazLSrqUkj4w7Y5y7cCVP6E5tcqqcI0xemPkHug==}
 
-  '@qwen-code/audio-capture@0.28.7':
-    resolution: {integrity: sha512-/OrJ8ejhMoWQDaZ/M39jKabeCuce4xEGA+VHDx1bou7lsKyyuiClhXHBZooxNCGOHiThd7LG+5fRUBVPEMJKTg==}
+  '@qwen-code/audio-capture@0.29.1':
+    resolution: {integrity: sha512-uHSSHghXbpGpEbvi6+JKxShXFMq0qRT49ji4D1TRwifbPQJBEu+Y0wKMqR5z4x1hSe08hMU/bWmWGj52anegLw==}
     engines: {node: '>=22'}
 
-  '@qwen-code/qwen-code@0.28.7':
-    resolution: {integrity: sha512-iNbhKkFRjvl3iKsBrTuV8g6FTCc3WOQDeaAeEoeVyipl+M/P0CrzOR6WFXJURbb07zt7WxlJRF/pEmZcEj2ctA==}
+  '@qwen-code/qwen-code@0.29.1':
+    resolution: {integrity: sha512-ix/G0D4hdzM6Gap8JMGtxdVdG0RVnso9ePmTNWWd0OHZ8hCbjWcgGfpPiXmRfKMHrTDV7tvr/ocAMYDQ8Ye3gA==}
     engines: {node: '>=22.0.0'}
     hasBin: true
 
@@ -10724,12 +10723,12 @@ snapshots:
 
   '@protobufjs/utf8@1.1.2': {}
 
-  '@qwen-code/audio-capture@0.28.7':
+  '@qwen-code/audio-capture@0.29.1':
     dependencies:
       node-gyp-build: 4.8.4
     optional: true
 
-  '@qwen-code/qwen-code@0.28.7(@types/node@22.20.1)':
+  '@qwen-code/qwen-code@0.29.1(@types/node@22.20.1)':
     optionalDependencies:
       '@lydell/node-pty': 1.2.0-beta.10
       '@lydell/node-pty-darwin-arm64': 1.2.0-beta.10
@@ -10742,7 +10741,7 @@ snapshots:
       '@oven/bun-darwin-x64': 1.4.4
       '@oven/bun-linux-aarch64': 1.4.4
       '@oven/bun-linux-x64': 1.4.4
-      '@qwen-code/audio-capture': 0.28.7
+      '@qwen-code/audio-capture': 0.29.1
       '@teddyzhu/clipboard': 0.0.5
       '@teddyzhu/clipboard-darwin-arm64': 0.0.5
       '@teddyzhu/clipboard-darwin-x64': 0.0.5
