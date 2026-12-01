@@ -188,9 +188,14 @@ install runbook.
 | `audit verify` | Recompute the terminal audit's hash chain; prints the line count and the head hash (compare it with the syslog copy or a value noted earlier), or the first broken line and exits non-zero. |
 | `version` | The bridge version and protocol version. |
 
-`--test-mode` (or `CODEDECK_TEST_MODE=1`) makes the agents answer canned
-commands (`/test-message`, `/test-tool`, `/test-plan`, `/test-question`) with no
-API key — for trying the phone flows.
+`--test-mode` (or `CODEDECK_TEST_MODE=1`) makes Claude Code answer canned
+commands (`/test-message`, `/test-tool`, `/test-plan`, `/test-question`,
+`/test-question-multiple`) with no API key — for trying the phone flows
+([CLAUDE-CODE.md](CLAUDE-CODE.md#test-mode)).
+
+`--service` makes the bridge report itself as a service rather than a
+command-line run (the kind a phone shows for the machine). Under systemd that is
+detected; under launchd or the Windows Task Scheduler pass the flag.
 
 ## Configuration
 
@@ -227,9 +232,10 @@ provider token checks never use the proxy.
 ### Direct link
 
 With `direct.listen` set, phones on the same network (or VPN) talk to the
-bridge over its own WebSocket instead of through a relay; the relays keep
-carrying everything, so a phone that cannot reach an endpoint simply stays
-on them. The listener serves a self-signed certificate made once in
+bridge over its own WebSocket instead of through a relay. The bridge still
+publishes to the relays, and a phone's command goes to them when the link
+is down or the bridge does not answer it within 5 s, so a phone that cannot
+reach an endpoint simply stays on them. The listener serves a self-signed certificate made once in
 `<home>/direct/`; its SHA-256 rides the heartbeat and the phone pins it, so
 private addresses and VPN host names (Tailscale MagicDNS, WireGuard) work
 without a CA. Only paired phones get past the handshake. List every address

@@ -95,8 +95,9 @@ install also holds a local session key, granted to every bridge that
 advertises `session-keys` or has not been heard from yet (with the
 pair-request; for any other bridge with no key of this install, before
 anything else is sent to it — a restored or fresh install, a bridge that
-lost the key; at most every 10 minutes while unconfirmed). A key lives 89
-days; a month before it lapses a fresh one replaces it and is granted to
+lost the key; at most every 10 minutes while unconfirmed). A key lives 30
+days (less an hour, for a phone clock running ahead); with 10 days left a
+fresh one replaces it and is granted to
 every bridge, and the previous key is kept only until each bridge confirms
 the new one. Once a bridge confirms a key (a message it encrypted to it),
 payloads both ways use that key.

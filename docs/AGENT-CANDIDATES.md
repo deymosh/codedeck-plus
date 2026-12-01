@@ -6,10 +6,10 @@ whether agents should be installed one at a time instead of all at host
 start. Researched 2026-10-07; versions and licences are as published on that
 date and should be re-checked before an agent is implemented.
 
-Today the host runs four drivers: OpenCode (its server SDK; the default
-agent), Claude Code (Agent SDK), the DeepSeek Harness and Qwen Code — the
-last two over the Agent Client Protocol (ACP), Qwen Code on the base
-extracted from the harness's driver.
+Today the host runs five drivers: OpenCode (its server SDK; the default
+agent), Claude Code (Agent SDK), the DeepSeek Harness and Qwen Code — those
+two over the Agent Client Protocol (ACP), Qwen Code on the base extracted
+from the harness's driver — and Pi (its RPC mode, see [PI.md](PI.md)).
 
 ## How agents can be integrated
 
@@ -106,8 +106,8 @@ exists, when it costs one extension package rather than a project.
 Decided 2026-10-08. A default has to work with any OpenAI-compatible
 provider or gateway, take its models from the endpoint's `/v1/models`, and
 offer no tool that only works on its vendor's API. OpenCode meets all
-three: its web search is offered only on its own provider (checked on
-1.18.32), its web fetch is local, and a provider profile adds the
+three: its web search works on any model (the driver names the keyless
+search provider; see [OPENCODE.md](OPENCODE.md)), its web fetch is local, and a provider profile adds the
 endpoint's models to its list beside OpenCode Zen's free ones — read from
 the endpoint, never typed by hand. OpenCode's own catalog (models.dev)
 places each profile: an endpoint it knows (DeepSeek's, OpenRouter's) signs
@@ -208,5 +208,5 @@ module list names a driver.
 The driver SDK layout, install on demand, the generic ACP base and Qwen Code
 on it are in. Next:
 
-1. Codex (native), Pi (RPC, with the permission gate).
+1. Codex (native). (Pi, the other first choice, is in.)
 2. Tier 2 on the ACP driver, as users ask for them.

@@ -3,8 +3,7 @@
 A phone can open a real terminal on a paired bridge: a shell in a
 pseudo-terminal on the bridge's machine, drawn on the phone by a terminal
 emulator, so interactive programs (an editor, `htop`, `git add -p`) work as
-they would over SSH. This file is the design; `crates/protocol` is the spec
-once it lands.
+they would over SSH. This file is the design; `crates/protocol` is the spec.
 
 A terminal is a shell as the bridge's own user — strictly more than an agent
 in its most permissive mode. The design is therefore built around two goals
@@ -302,15 +301,3 @@ direct link, 10/s on relays, usually far fewer); each is signed by the
 identity and NIP-44 encrypted like every message. The audit costs only disk
 on the bridge. `terminal-event` is one small message per open, attach,
 takeover or close, to each present device.
-
-## Order
-
-1. Protocol: the messages, the capability, the live kind from the phone,
-   the device label on the session-key grant, fixtures in the corpus.
-2. Bridge: config, device ids and the allowlist with its CLI, core routing
-   (gates, writer, `seq`), runtime PTYs, ring and flushing, the audit files
-   and `audit verify`; an end-to-end test drives a terminal through the
-   bridge (`echo` round trip, resize, replay after a gap, a replayed input
-   dropped, a withdrawn device's terminal closed).
-3. Phone: client-core terminal state and offsets, the FFI surface, the
-   screen, the refusal and the notices, the fingerprint setting.

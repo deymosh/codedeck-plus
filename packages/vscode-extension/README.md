@@ -2,7 +2,7 @@
 
 Runs the [CodeDeck+](https://github.com/deymosh/codedeck-plus) bridge for the
 open workspace, so the coding agents on this machine (OpenCode, Claude Code,
-DeepSeek Harness, Qwen Code) can be driven from the CodeDeck+ Android app over
+DeepSeek Harness, Qwen Code, Pi) can be driven from the CodeDeck+ Android app over
 end-to-end-encrypted Nostr.
 
 - **Start the bridge** (status bar → *Start the bridge*, or *CodeDeck+: Start
