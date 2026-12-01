@@ -40,6 +40,15 @@
  *    facts and offers allow-always choices beside Allow and Reject.
  *  - a turn ends with a `stopReason`; Qwen Code adds its branch point in
  *    `_meta`.
+ *  - a revert (Qwen Code 0.29.1, run live through the driver): the turn
+ *    index names each prompt's snapshot (`historyPromptId`), and
+ *    `qwen/control/session/rewind {sessionId, promptId, rewindFiles}` takes
+ *    the prompt and every turn after it out of the conversation, answering
+ *    `filesChanged`/`filesFailed`. Only the prompt turns that survive keep
+ *    their file history: a file first written by a turn after the cut is not
+ *    restored by one call, which is why the driver rewinds the later turns
+ *    first (the fake cuts its prompts on every call, so the walk works) and
+ *    why it scripts the file lists instead of modelling a working tree.
  *
  * A test still sets `options` to the option state its agent composes and
  * `onPrompt` to script one turn — sending updates and asking for a
@@ -378,6 +387,17 @@ export class FakeAgent {
   ignoreClose = false;
   /** Whether the agent ignores `session/cancel` — a wedged turn. */
   ignoresCancel = false;
+  /** The files a `qwen/control/session/rewind` answers it restored and the
+   *  ones it could not. The fake keeps no working tree: what a real Qwen Code
+   *  restores is its file history's business, so a test scripts the answer
+   *  (see the header for what was verified live). */
+  rewindFilesChanged: string[] = [];
+  rewindFilesFailed: string[] = [];
+  /** Refuse the next `qwen/control/session/rewind` with this Qwen Code
+   *  `errorKind` (`session_busy`, `invalid_rewind_target`). */
+  rewindRefusal: string | undefined;
+  /** How many rewinds go through before `rewindRefusal` applies. */
+  rewindRefusalAfter = 0;
   /** Scripts one turn; the default completes at once. */
   onPrompt: ((sessionId: string, text: string, agent: FakeAgent) => Promise<string> | string) | undefined;
   private readonly profile: Profile;
@@ -637,7 +657,15 @@ export class FakeAgent {
     switch (method) {
       case 'qwen/status/session/turn_index': {
         if (record === undefined || record.cwd !== params.cwd) return missing(-32002), true;
-        const turns = record.prompts.map((text, i) => ({ ordinal: i, turnId: turnId(i), kind: 'prompt', label: qwenLabel(text) }));
+        const turns = record.prompts.map((text, i) => ({
+          ordinal: i,
+          turnId: turnId(i),
+          kind: 'prompt',
+          // Verified live on 0.29.1: a prompt turn carries the snapshot id a
+          // rewind names, as the conversation's history names it.
+          historyPromptId: rewindPromptId(record.sessionId, i),
+          label: qwenLabel(text),
+        }));
         this.reply(id, { v: 1, sessionId, snapshot: 'snapshot', totalTurns: turns.length, start: 0, turns });
         return true;
       }
@@ -664,6 +692,46 @@ export class FakeAgent {
         const copy = `${sessionId}-branch-${this.sessions.length}`;
         this.storeConversation(copy, record.cwd, record.prompts.slice(0, kept));
         this.reply(id, { newSessionId: copy, title: `${record.title}(1)`, displayName: `${record.title}(1)` });
+        return true;
+      }
+      case 'qwen/control/session/rewind': {
+        if (record === undefined || !record.loaded) {
+          this.rawErrorReply(id, { code: -32004, message: `Session not found: ${sessionId}`, data: { errorKind: 'session_not_found', sessionId } });
+          return true;
+        }
+        if (this.rewindRefusal !== undefined && this.rewindRefusalAfter > 0) {
+          this.rewindRefusalAfter -= 1;
+        } else if (this.rewindRefusal !== undefined) {
+          const kind = this.rewindRefusal;
+          this.rewindRefusal = undefined;
+          this.rawErrorReply(id, {
+            code: -32602,
+            message: kind === 'session_busy' ? 'Cannot rewind while a prompt is running' : 'Snapshot not found for the given promptId',
+            data: { errorKind: kind },
+          });
+          return true;
+        }
+        // Verified live on 0.29.1: the prompt is named by its snapshot id,
+        // the prompt and every turn after it leave the conversation, and the
+        // answer lists the files restored and the ones that failed.
+        const promptId = String(params.promptId ?? '');
+        const at = record.prompts.findIndex((_, i) => rewindPromptId(record.sessionId, i) === promptId);
+        if (at < 0) {
+          this.rawErrorReply(id, {
+            code: -32602,
+            message: `Snapshot not found for the given promptId: ${promptId}`,
+            data: { errorKind: 'invalid_rewind_target' },
+          });
+          return true;
+        }
+        record.prompts.length = at;
+        record.turns = at;
+        this.reply(id, {
+          success: true,
+          targetTurnIndex: at,
+          filesChanged: [...this.rewindFilesChanged],
+          filesFailed: [...this.rewindFilesFailed],
+        });
         return true;
       }
       default:
@@ -816,6 +884,13 @@ export class FakeAgent {
   private rawErrorReply(id: number | string, error: { code: number; message: string; data: unknown }): void {
     this.child.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id, error })}\n`);
   }
+}
+
+/** The snapshot id Qwen Code gives a prompt turn, verified live on 0.29.1:
+ *  the conversation's history names a prompt `<sessionId>########<turn>`,
+ *  and `qwen/control/session/rewind` takes that id. */
+function rewindPromptId(sessionId: string, index: number): string {
+  return `${sessionId}########${index + 1}`;
 }
 
 /** A turn's label as Qwen Code's turn index gives it: whitespace compacted,

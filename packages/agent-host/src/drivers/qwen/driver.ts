@@ -36,6 +36,7 @@ import type {
   QuestionReply,
   QuestionSpec,
   RefusedProvider,
+  RevertPoint,
   SessionOption,
   SlashCommand,
   StartSession,
@@ -49,6 +50,7 @@ import { MAX_DIFF_LINES, toDiffLines } from '../../sdk/transcript';
 import { qwenUpdateToEntries } from './adapter';
 import { qwenForkCopy } from './fork';
 import { deleteQwenConversation } from './conversations';
+import { qwenRewind } from './revert';
 import { QwenMcp } from './mcp';
 import { mergeQwenSettings, qwenProviderEnv, qwenSettingsKey, QwenSettingsFile } from './settings';
 import { END_TURN_METHOD, QwenBackgroundTasks, START_TURN_METHOD, TURN_REFUSED } from './tasks';
@@ -129,6 +131,26 @@ export class QwenSession extends AcpSession<undefined, AcpProcessEvents, QwenSes
       await this.client.request('session/resume', { sessionId: point.from, cwd: this.cwd, mcpServers: [] });
     };
     return qwenForkCopy(ext, load, point, this.cwd);
+  }
+
+  /**
+   * Take the conversation back to before one of its prompts with Qwen Code's
+   * own rewind, latest prompt first: the prompt and everything after it leave
+   * the conversation (also after a later resume), and its file history
+   * restores what the agent's edit tools changed (revert.ts).
+   */
+  async revert(point: RevertPoint): Promise<string[]> {
+    await this.ready;
+    const sessionId = this.nativeId;
+    if (sessionId === undefined || this.ended) throw new Error('The session has ended.');
+    const ext = (method: string, params: Record<string, unknown>) => this.client.extRequest(method, params);
+    const { files, failed } = await qwenRewind(ext, sessionId, this.cwd, point);
+    // A file Qwen Code reports it could not restore is one the person should
+    // know about: the conversation is cut either way, so this is a log line
+    // rather than a refusal. The bridge log is where the host's diagnostics
+    // go.
+    for (const file of failed) this.ctx.log(`[qwen] the revert could not restore ${file}`);
+    return files;
   }
 
   /**
@@ -672,6 +694,11 @@ export class QwenDriver implements Driver {
         steer: true,
         // `qwen/control/session/branch` copies a conversation up to a turn (fork.ts).
         fork: true,
+        // `qwen/control/session/rewind` cuts the conversation and restores
+        // its edit tools' file history (revert.ts). A shell command's changes
+        // are outside that history, so a revert does not undo them.
+        revert: true,
+        revertShell: false,
         commands: true,
         plugins: true,
         mcp: true,

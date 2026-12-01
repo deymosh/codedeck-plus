@@ -143,6 +143,8 @@ describe('QwenDriver.info', () => {
       interrupt: true,
       steer: true,
       fork: true,
+      revert: true,
+      revertShell: false,
       commands: true,
       plugins: true,
       mcp: true,
@@ -801,6 +803,113 @@ describe('QwenSession fork', () => {
     ready.driver.startSession(start({ fork: { from: 'src', text: 'second', occurrence: 1 } }), ctx);
     expect(await ctx.ended()).toMatchObject({ type: 'ended', error: expect.stringMatching(/no message "second" to fork from/) });
     expect(ready.agent.newSessions).toEqual([]);
+  });
+});
+
+describe('QwenSession revert', () => {
+  /** Run one prompt per text and wait for each turn's own end — not an idle
+   *  an earlier turn already reported. */
+  async function ran(ready: Harness, ctx: RecordingContext, ...prompts: string[]): Promise<void> {
+    const isIdle = (event: { type: string; state?: string }) => event.type === 'turn' && event.state === 'idle';
+    let idles = ctx.events.filter(isIdle).length;
+    for (const text of prompts) {
+      ready.session.prompt(text);
+      idles += 1;
+      const wanted = idles;
+      await ctx.waitFor(() => ctx.events.filter(isIdle).length >= wanted);
+    }
+  }
+
+  const rewinds = (ready: Harness) => ready.agent.requests.filter((request) => request.method === 'qwen/control/session/rewind');
+
+  it('rewinds to before the prompt, dropping it and every turn after it', async () => {
+    const ready = withDriver();
+    const ctx = await started(ready);
+    await ran(ready, ctx, 'first', 'second', 'third');
+    ready.agent.rewindFilesChanged = ['/work/a.txt'];
+
+    const files = await ready.session.revert!({ text: 'second', occurrence: 0 });
+
+    expect(files).toEqual(['/work/a.txt']);
+    // The reverted prompt's own turn is the target (not the one before), and
+    // the later turns are rewound first: a file they created is only undone
+    // while its own snapshot is still there.
+    expect(rewinds(ready).map((request) => request.params)).toEqual([
+      { sessionId: 's1', promptId: 's1########3', rewindFiles: true },
+      { sessionId: 's1', promptId: 's1########2', rewindFiles: true },
+    ]);
+    expect(ready.agent.promptsOf('s1')).toEqual(['first']);
+  });
+
+  it('names the prompt by its occurrence, as a fork does', async () => {
+    const ready = withDriver();
+    const ctx = await started(ready);
+    await ran(ready, ctx, 'again', 'other', 'again');
+
+    await ready.session.revert!({ text: 'again', occurrence: 1 });
+
+    expect(rewinds(ready).at(-1)?.params).toMatchObject({ promptId: 's1########3' });
+    expect(ready.agent.promptsOf('s1')).toEqual(['again', 'other']);
+  });
+
+  it('rejects with the agent’s reason when the prompt is not in the conversation', async () => {
+    const ready = withDriver();
+    const ctx = await started(ready);
+    await ran(ready, ctx, 'only');
+
+    await expect(ready.session.revert!({ text: 'missing', occurrence: 0 })).rejects.toThrow(
+      /no message "missing" to go back to/,
+    );
+    expect(rewinds(ready)).toEqual([]);
+    expect(ready.agent.promptsOf('s1')).toEqual(['only']);
+  });
+
+  it('rejects with Qwen Code’s own reason when it refuses to rewind', async () => {
+    const ready = withDriver();
+    const ctx = await started(ready);
+    await ran(ready, ctx, 'first');
+    ready.agent.rewindRefusal = 'invalid_rewind_target';
+
+    await expect(ready.session.revert!({ text: 'first', occurrence: 0 })).rejects.toThrow(
+      /cannot rewind this conversation that far back/,
+    );
+    expect(ready.agent.promptsOf('s1')).toEqual(['first']);
+  });
+
+  it('says which later prompts were already taken back when a rewind fails midway', async () => {
+    const ready = withDriver();
+    const ctx = await started(ready);
+    await ran(ready, ctx, 'first');
+    await ran(ready, ctx, 'second');
+    await ran(ready, ctx, 'third');
+    // The walk goes newest first: "third" rewinds, then "second" is refused.
+    ready.agent.rewindRefusal = 'invalid_rewind_target';
+    ready.agent.rewindRefusalAfter = 1;
+
+    await expect(ready.session.revert!({ text: 'second', occurrence: 0 })).rejects.toThrow(
+      /already taken back the 1 later prompt .*revert to the earliest of them/,
+    );
+    expect(ready.agent.promptsOf('s1')).toEqual(['first', 'second']);
+  });
+
+  it('says a turn is running when Qwen Code refuses the rewind as busy', async () => {
+    const ready = withDriver();
+    const ctx = await started(ready);
+    await ran(ready, ctx, 'first');
+    ready.agent.rewindRefusal = 'session_busy';
+
+    await expect(ready.session.revert!({ text: 'first', occurrence: 0 })).rejects.toThrow(/still working on a turn/);
+  });
+
+  it('logs a file Qwen Code could not restore and answers with the others', async () => {
+    const ready = withDriver();
+    const ctx = await started(ready);
+    await ran(ready, ctx, 'first');
+    ready.agent.rewindFilesChanged = ['/work/a.txt'];
+    ready.agent.rewindFilesFailed = ['/work/b.txt'];
+
+    expect(await ready.session.revert!({ text: 'first', occurrence: 0 })).toEqual(['/work/a.txt']);
+    expect(ctx.logs).toContain('[qwen] the revert could not restore /work/b.txt');
   });
 });
 
