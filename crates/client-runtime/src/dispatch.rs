@@ -472,7 +472,10 @@ impl<'a> Router<'a> {
                 self.stores.machines.apply_plugin_ack(machine, m);
                 r.persist(StoreId::Machines);
             }
-            BridgeToPhone::RevertAck(_) => {}
+            BridgeToPhone::RevertAck(m) => {
+                self.stores.machines.apply_revert_ack(machine, m);
+                r.persist(StoreId::Machines);
+            }
             BridgeToPhone::AgentAck(m) => {
                 self.stores.machines.apply_agent_ack(machine, m);
                 r.persist(StoreId::Machines);

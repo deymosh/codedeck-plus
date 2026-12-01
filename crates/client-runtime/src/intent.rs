@@ -18,7 +18,7 @@ use client_core::stores::pairing::{
 use client_core::stores::terminals::{InputStep, InputTransport};
 use client_core::stores::ui::{UiEffect, UndoToast};
 use protocol::commands::{
-    AccountActionMsg, AccountsRequestMsg, AgentActionMsg, BareMsg, CreateFolderMsg, CreateSessionMsg, ForkSessionMsg, InputMsg, McpActionMsg, McpRequestMsg, ModelsRequestMsg, PermissionResponseMsg, PermissionRulesRemoveMsg, PermissionRulesRequestMsg, PersonasRequestMsg,
+    AccountActionMsg, AccountsRequestMsg, AgentActionMsg, BareMsg, CreateFolderMsg, CreateSessionMsg, ForkSessionMsg, InputMsg, RevertSessionMsg, McpActionMsg, McpRequestMsg, ModelsRequestMsg, PermissionResponseMsg, PermissionRulesRemoveMsg, PermissionRulesRequestMsg, PersonasRequestMsg,
     PhoneToBridge, PlanResponseMsg, QueuedAction, QueuedActionMsg, PluginActionMsg, PluginsRequestMsg, ProviderProfileWrite, QuestionAnswer,
     QuestionResponseMsg, SessionIdMsg, SessionMcpToggleMsg, SetCredentialsMsg, SetOptionMsg, SetProviderProfileMsg,
     StopTaskMsg, TerminalIdMsg, TerminalResizeMsg, WebBrowserSignOutMsg, WebSignInMsg,
@@ -313,6 +313,18 @@ pub enum Intent {
         machine: String,
         session_id: String,
         seq: u64,
+    },
+    /// Take `session_id` back to before the prompt at `seq`, in place; the
+    /// session shows it busy until `revert-ack`.
+    RevertSession {
+        machine: String,
+        session_id: String,
+        seq: u64,
+    },
+    /// The user read why a revert failed.
+    DismissRevertError {
+        machine: String,
+        session_id: String,
     },
     CreateSession {
         machine: String,
@@ -876,6 +888,15 @@ pub fn apply(
         ),
         Intent::ForkSession { machine, session_id, seq } => {
             r.send(&machine, PhoneToBridge::ForkSession(ForkSessionMsg { session_id, seq }))
+        }
+        Intent::RevertSession { machine, session_id, seq } => {
+            stores.machines.revert_sent(&machine, &session_id, seq, ctx.now);
+            r.persist(StoreId::Machines);
+            r.send(&machine, PhoneToBridge::RevertSession(RevertSessionMsg { session_id, seq }))
+        }
+        Intent::DismissRevertError { machine, session_id } => {
+            stores.machines.dismiss_revert_error(&machine, &session_id);
+            r.persist(StoreId::Machines);
         }
         Intent::CreateSession {
             machine,

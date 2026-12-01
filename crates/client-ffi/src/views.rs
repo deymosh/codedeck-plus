@@ -115,6 +115,21 @@ pub struct UniffiSessionSummary {
     /// they will go (see `RemoteSessionInfo::queued`).
     #[uniffi(default = [])]
     pub queued: Vec<UniffiQueuedInput>,
+    /// A revert sent with `UniffiIntent::RevertSession` and not answered
+    /// yet, or why the last one did not revert.
+    #[uniffi(default = None)]
+    pub revert: Option<UniffiSessionRevert>,
+}
+
+/// A revert of a session to before one of its prompts, as far as it got.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct UniffiSessionRevert {
+    /// The prompt's transcript seq.
+    pub seq: u64,
+    /// Sent, no answer yet.
+    pub busy: bool,
+    /// Why nothing was reverted; `UniffiIntent::DismissRevertError` clears it.
+    pub error: Option<String>,
 }
 
 /// One message the bridge holds for a session.
@@ -449,6 +464,14 @@ pub struct UniffiAgent {
     /// the first (a fresh start with the same settings).
     #[uniffi(default = false)]
     pub supports_fork: bool,
+    /// A session can be reverted to before any of its prompts
+    /// (`UniffiIntent::RevertSession`).
+    #[uniffi(default = false)]
+    pub supports_revert: bool,
+    /// A revert also undoes what shell commands changed; without it only the
+    /// agent's own file edits are restored, which the confirmation says.
+    #[uniffi(default = false)]
+    pub supports_revert_shell: bool,
     pub supports_commands: bool,
     pub supports_plugins: bool,
     pub supports_mcp: bool,
@@ -610,6 +633,8 @@ fn to_uniffi_agent(a: &AgentDescriptor, action: Option<&AgentActionState>, style
         supports_interrupt: a.supports.interrupt,
         supports_steer: a.supports.steer,
         supports_fork: a.supports.fork,
+        supports_revert: a.supports.revert,
+        supports_revert_shell: a.supports.revert_shell,
         supports_commands: a.supports.commands,
         supports_plugins: a.supports.plugins,
         supports_mcp: a.supports.mcp,
@@ -1137,6 +1162,11 @@ pub fn build_uniffi_machines_view(v: &MachinesView) -> UniffiMachinesView {
                                 .iter()
                                 .map(|q| UniffiQueuedInput { id: q.id.clone(), preview: q.preview.clone() })
                                 .collect(),
+                            revert: s.revert.as_ref().map(|r| UniffiSessionRevert {
+                                seq: r.seq,
+                                busy: r.busy,
+                                error: r.error.clone(),
+                            }),
                         }
                     })
                     .collect(),
