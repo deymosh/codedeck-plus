@@ -12,6 +12,9 @@ export type BridgeFrame = G.Frame_Serialize<G.BridgeMessage_Serialize>;
 export type BridgeMessage = G.BridgeMessage_Serialize;
 export type StartSession = G.StartSession_Serialize;
 export type ForkPoint = G.ForkPoint;
+/** A prompt of the session's own conversation, named as a fork names one:
+ *  what the user typed, and how many identical prompts come before it. */
+export type RevertPoint = Pick<ForkPoint, 'text' | 'occurrence'>;
 export type ProviderBinding = G.ProviderBinding_Serialize;
 export type ProviderModel = G.ProviderModel_Serialize;
 export type RefusedProvider = G.RefusedProvider;

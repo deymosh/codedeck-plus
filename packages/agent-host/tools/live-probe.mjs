@@ -12,7 +12,7 @@
  *   node tools/live-probe.mjs --host dist/main.js --agent opencode \
  *     [--prompt TEXT]… [--mode MODE] [--model ID] [--effort ID] [--persona ID] [--cwd DIR] \
  *     [--timeout SECONDS] [--log PATH] [--fake-model] [--idles N] \
- *     [--linger SECONDS] [--fork N --after TEXT…]
+ *     [--linger SECONDS] [--fork N --after TEXT…] [--revert N [--resume] --after TEXT…]
  *
  * `--fork N` then forks the session at its prompt N (0 = the first `--prompt`)
  * the way the bridge does — a second session started with `fork` naming the
@@ -20,13 +20,19 @@
  * With `--fake-model --dump DIR` the request of an `--after` prompt shows
  * which part of the conversation the copy kept.
  *
+ * `--revert N` instead takes the session back to before its prompt N the way
+ * the bridge does (`revert-session`), prints the files the agent restored
+ * and what the session's directory holds, then sends each `--after` to the
+ * same session; with `--resume` it first ends the session and resumes its
+ * conversation, as a bridge restart would, to show the cut outlived it.
+ *
  * Every frame is echoed as one line (JSON for anything it does not render),
  * so the output is greppable and a tail of --log shows the same thing live.
  * Exit code: 0 when every turn finished without an error, 1 otherwise.
  */
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { FAKE_MODEL_ID, startFakeModel } from './fake-model.mjs';
 
@@ -44,7 +50,7 @@ const FAKE_MODEL_PROVIDER = 'codedeck-fake';
 const FAKE_MODEL_LABEL = 'Fake model';
 
 /** Flags that stand alone, with no value after them. */
-const FLAGS = new Set(['models', 'fake-model']);
+const FLAGS = new Set(['models', 'fake-model', 'resume']);
 
 /**
  * `--idles N` — how many `turn: idle` signals end one turn (default 1).
@@ -165,7 +171,7 @@ function parseArgs(argv) {
     i += 1;
     if (key === 'prompt') args.prompts.push(value);
     else if (key === 'after') args.after.push(value);
-    else if (key === 'timeout' || key === 'idles' || key === 'linger' || key === 'fork') args[key] = Number(value);
+    else if (key === 'timeout' || key === 'idles' || key === 'linger' || key === 'fork' || key === 'revert') args[key] = Number(value);
     else args[key] = value;
   }
   return args;
@@ -643,6 +649,44 @@ async function main() {
       return finish(failed ? 1 : 0);
     }
 
+    if (args.revert !== undefined) {
+      const text = prompts[args.revert];
+      if (text === undefined) {
+        say(`!! --revert ${args.revert}: no such prompt`);
+        return finish(1);
+      }
+      const occurrence = prompts.slice(0, args.revert).filter((p) => p === text).length;
+      const before = nativeIds.get(sessionId);
+      say(`revert: to before prompt ${args.revert} (${JSON.stringify(text)}, occurrence ${occurrence})`);
+      const reverted = await send('revert-session', { sessionId, text, occurrence });
+      if (failed) return finish(1);
+      say(`revert: files restored: ${(reverted.files ?? []).join(', ') || '(none)'}`);
+      say(`revert: the directory holds: ${listTree(cwd).join(', ') || '(nothing)'}`);
+      const now = nativeIds.get(sessionId);
+      if (now !== before) say(`revert: the conversation is now ${now} (was ${before})`);
+      let target = sessionId;
+      if (args.resume) {
+        await send('end-session', { sessionId });
+        target = randomUUID();
+        currentSession = target;
+        say(`revert: resuming ${now} as a new session`);
+        await send('start-session', {
+          sessionId: target,
+          agent: args.agent,
+          cwd,
+          ...(args.mode ? { mode: args.mode } : {}),
+          ...(model ? { model } : {}),
+          ...(fakeSession?.provider ? { provider: fakeSession.provider } : {}),
+          resume: now,
+        });
+        if (failed) return finish(1);
+        await waitFor('the resumed session to be ready', (value) => value.type === 'ready');
+      }
+      await run(target, args.after);
+      await send('end-session', { sessionId: target });
+      return finish(failed ? 1 : 0);
+    }
+
     if (args.linger > 0) {
       say(`lingering ${args.linger}s to watch for what comes after the turn`);
       await new Promise((r) => setTimeout(r, args.linger * 1000));
@@ -662,6 +706,19 @@ async function main() {
     say(`!! probe failed: ${err?.message ?? err}`);
     finish(1);
   });
+}
+
+/** The files under `dir`, relative, skipping dot directories (an agent's
+ *  own state, a git checkout). */
+function listTree(dir, prefix = '') {
+  const found = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name.startsWith('.')) continue;
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) found.push(...listTree(path.join(dir, entry.name), rel));
+    else found.push(rel);
+  }
+  return found.sort();
 }
 
 main().catch((err) => {

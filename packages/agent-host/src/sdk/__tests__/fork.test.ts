@@ -22,10 +22,10 @@ describe('the prompt a fork cuts at', () => {
       { role: 'user', text: 'continue' },
     ];
     const userText = (m: { role: string; text: string }) => (m.role === 'user' ? m.text : undefined);
-    expect(findForkPrompt(messages, userText, { from: 'c', text: 'start', occurrence: 0 })).toBe(0);
-    expect(findForkPrompt(messages, userText, { from: 'c', text: 'continue', occurrence: 0 })).toBe(2);
-    expect(findForkPrompt(messages, userText, { from: 'c', text: 'continue', occurrence: 1 })).toBe(4);
-    expect(findForkPrompt(messages, userText, { from: 'c', text: 'continue', occurrence: 2 })).toBe(-1);
-    expect(findForkPrompt(messages, userText, { from: 'c', text: 'never sent', occurrence: 0 })).toBe(-1);
+    expect(findForkPrompt(messages, userText, { text: 'start', occurrence: 0 })).toBe(0);
+    expect(findForkPrompt(messages, userText, { text: 'continue', occurrence: 0 })).toBe(2);
+    expect(findForkPrompt(messages, userText, { text: 'continue', occurrence: 1 })).toBe(4);
+    expect(findForkPrompt(messages, userText, { text: 'continue', occurrence: 2 })).toBe(-1);
+    expect(findForkPrompt(messages, userText, { text: 'never sent', occurrence: 0 })).toBe(-1);
   });
 });

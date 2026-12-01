@@ -29,9 +29,11 @@
  *                    card the approval travels through
  *   /write <path> <content>
  *                    write a file with the request's own file-writing tool
- *                    (Pi's `write`, which takes `{path, content}`); `\n` in
- *                    the content is a line break — for what an agent does
- *                    after a file change (Pi's diff card, its diagnostics)
+ *                    (Pi's and OpenCode's `write`, Claude Code's `Write`,
+ *                    Qwen Code's `write_file`; Claude Code and Qwen Code want
+ *                    the path absolute); `\n` in the content is a line
+ *                    break — for what an agent does after a file change (Pi's
+ *                    diff card, its diagnostics, a revert's restore)
  *   /task [brief]    start a sub-agent with the agent's own sub-agent tool
  *                    (the CodeDeck Pi extension's `task`, OpenCode's
  *                    `subagent`); the brief is the
@@ -263,10 +265,24 @@ const QUESTION_TOOLS = ['AskUserQuestion', 'ask_user_question', 'question', 'ask
 const PLAN_TOOLS = ['ExitPlanMode', 'exit_plan_mode', 'exit_plan'];
 /** Names that start a sub-agent. Both take `{description, prompt, agent}`. */
 const TASK_TOOLS = ['task', 'subagent'];
-/** Names that write a whole file. The arguments are Pi's (`{path,
- *  content}`), the only writer this scenario was run against; another
- *  agent's tool of the same name may want others and refuse the call. */
-const WRITE_TOOLS = ['write'];
+/** Names that write a whole file: Pi's and OpenCode's `write`, Claude
+ *  Code's `Write`, Qwen Code's `write_file`. They agree on `content` and
+ *  differ in what the path is called, which is read from the tool's own
+ *  schema (`writePathKey`). Claude Code and Qwen Code want the path
+ *  absolute: give `/write` one. */
+const WRITE_TOOLS = ['write', 'Write', 'write_file'];
+/** What a writer's path argument may be called, in the order tried. */
+const WRITE_PATH_KEYS = ['path', 'file_path', 'filePath', 'absolute_path'];
+
+/** The path argument the offered tool `name` declares, `path` when its
+ *  schema says none of the known ones. */
+export function writePathKey(body, shape, name) {
+  const tools = Array.isArray(body?.tools) ? body.tools : [];
+  const tool = tools.find((t) => (shape === 'openai' ? t?.function?.name : t?.name) === name);
+  const schema = shape === 'openai' ? tool?.function?.parameters : tool?.input_schema;
+  const declared = Object.keys(schema?.properties ?? {});
+  return WRITE_PATH_KEYS.find((key) => declared.includes(key)) ?? 'path';
+}
 /** What each scenario's call prefers to be named — the agent's own tool for
  *  it, when the request offers one. */
 const SCENARIO_TOOLS = {
@@ -335,11 +351,11 @@ function questionArguments(name, question) {
 /** The argument object a scenario's tool call carries. The shell tool reads
  *  `command` in all three agents; a question tool reads its own shape. A
  *  `/tool <command>` names the command to run instead of the default. */
-export function toolArguments(name, scenario, argument = '') {
+export function toolArguments(name, scenario, argument = '', pathKey = 'path') {
   if (scenario === 'plan-approval') return { plan: argument || PLAN_TEXT };
   if (scenario === 'write') {
     const [, file = 'codedeck-fake-model.txt', content = ''] = /^(\S+)\s*([\s\S]*)$/.exec(argument) ?? [];
-    return { path: file, content: content.replace(/\\n/g, '\n') };
+    return { [pathKey]: file, content: content.replace(/\\n/g, '\n') };
   }
   if (scenario === 'task') return { description: 'Fake sub-agent', prompt: argument || '/tool', agent: 'general' };
   if (scenario === 'question') return questionArguments(name, argument || 'Which color?');
@@ -469,7 +485,8 @@ export function planReply(body, shape, seq = 1) {
   // request did not offer.
   const name = toolFor(offeredTools(body, shape), reply.scenario);
   if (!name) return { kind: 'text', text: `no ${reply.scenario} tool in this request`, ...ids, ...usage };
-  return { kind: 'tool', name, args: toolArguments(name, reply.scenario, reply.argument), ...ids, ...usage };
+  const pathKey = reply.scenario === 'write' ? writePathKey(body, shape, name) : undefined;
+  return { kind: 'tool', name, args: toolArguments(name, reply.scenario, reply.argument, pathKey), ...ids, ...usage };
 }
 
 /** Anthropic messages, as an SSE frame list. A long reply's text streams in
