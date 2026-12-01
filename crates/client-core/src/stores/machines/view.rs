@@ -64,6 +64,24 @@ pub struct SessionView {
     /// to, as its agent last listed them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub personas: Option<PersonaList>,
+    /// Never persisted, like `commands`: a `revert-session` waiting for its
+    /// answer, or why the last one did not revert.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revert: Option<SessionRevert>,
+}
+
+/// A revert of a session to before one of its prompts, as far as it got.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionRevert {
+    /// The prompt's transcript seq.
+    #[specta(type = specta_typescript::Number)]
+    pub seq: u64,
+    /// Sent, no answer yet.
+    pub busy: bool,
+    /// Why nothing was reverted, once the machine said so or never answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 /// A running session's MCP servers, and the switches sent and not answered.
@@ -129,6 +147,7 @@ impl SessionView {
             commands: None,
             mcp: None,
             personas: None,
+            revert: None,
         }
     }
 }

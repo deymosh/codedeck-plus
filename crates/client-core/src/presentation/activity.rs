@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use protocol::common::{EntryBody, TaskKind, TaskStatus, TodoItem, ToolKind};
 use serde::Serialize;
 
-use super::display_entries::{DisplayEntry, SeqEntry, ToolStep};
+use super::display_entries::{reverted_seqs, DisplayEntry, SeqEntry, ToolStep};
 
 /// Finished sub-agents kept beside the running ones: enough to see what just
 /// came back, without the list growing with the session.
@@ -133,9 +133,13 @@ fn keep_running_and_last<T>(all: Vec<T>, live: impl Fn(&T) -> bool, ended: usize
 
 /// The session's activity, or `None` when it has none to show.
 pub fn build_activity(source: &[SeqEntry], display: &[DisplayEntry]) -> Option<ActivityView> {
+    // A checklist a revert took back is not the work at hand. Background
+    // tasks are: a reverted turn's command may still be running.
+    let reverted = reverted_seqs(source);
     let todos = source
         .iter()
         .rev()
+        .filter(|e| !reverted(e.seq))
         .find_map(|e| match &e.entry.body {
             EntryBody::Todos { items, .. } => Some(items.clone()),
             _ => None,

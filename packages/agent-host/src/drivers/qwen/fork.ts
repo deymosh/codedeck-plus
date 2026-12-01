@@ -37,10 +37,15 @@ const LABEL_MAX = 160;
 
 type Ext = (method: string, params: Record<string, unknown>) => Promise<unknown>;
 
-interface Turn {
+/** One turn of Qwen Code's index, as the fork and the rewind both read it.
+ *  `promptId` (or, on some sessions, `historyPromptId`) is the snapshot id a
+ *  rewind names; it is absent on a turn that has no rewindable snapshot. */
+export interface Turn {
   turnId: string;
   kind?: string;
   label?: string;
+  promptId?: string;
+  historyPromptId?: string;
 }
 
 /** Whether Qwen's `label` of a turn is the prompt the user sent as `text`
@@ -58,7 +63,7 @@ export function labelIsPrompt(label: string, text: string): boolean {
   return false;
 }
 
-async function turnsOf(ext: Ext, sessionId: string, cwd: string): Promise<Turn[]> {
+export async function turnsOf(ext: Ext, sessionId: string, cwd: string): Promise<Turn[]> {
   type Page = { turns?: Turn[]; snapshot?: string; start?: number; totalTurns?: number };
   const last = ((await ext(TURN_INDEX_METHOD, { sessionId, cwd, limit: TURN_PAGE })) ?? {}) as Page;
   const total = last.totalTurns ?? last.turns?.length ?? 0;

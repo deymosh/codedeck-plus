@@ -71,6 +71,7 @@ pub fn merge_session_list(
                 commands: prior.and_then(|p| p.commands.clone()),
                 mcp: prior.and_then(|p| p.mcp.clone()),
                 personas: prior.and_then(|p| p.personas.clone()),
+                revert: prior.and_then(|p| p.revert.clone()),
             },
         );
     }

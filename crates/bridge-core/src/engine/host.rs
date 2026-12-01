@@ -78,6 +78,8 @@ pub(crate) enum HostCall {
     /// An install or removal the phone asked for, answered with `agent-ack`.
     AgentAction { agent: String, action: AgentAction },
     DeleteConversation(ConversationDelete),
+    /// A `revert-session`, answered to the client that asked.
+    Revert(super::revert::RevertCall),
 }
 
 /// The facts a `SessionEvent::Info` changed; absent = unchanged.
@@ -260,6 +262,7 @@ impl Engine {
                 }
             }
             HostCall::ListCommands { session_id } => self.on_commands_reply(session_id, result),
+            HostCall::Revert(call) => self.on_revert_reply(call, result),
             HostCall::ListPersonas { agent, session_id } => self.on_personas_reply(agent, session_id, result),
             HostCall::ListPlugins { agent } => self.on_plugins_reply(agent, result),
             HostCall::PluginAction { agent, action, target } => self.on_plugin_action_reply(agent, action, target, result),
@@ -990,6 +993,11 @@ impl Engine {
     /// first ordinary message. False when the session is not running.
     pub(super) fn send_input(&mut self, session_id: &str, text: String) -> bool {
         let Some(run) = self.run_ref(session_id) else { return false };
+        // The agent is cutting its conversation: a prompt now would land on
+        // one side of the cut or the other, depending on the agent.
+        if run.reverting {
+            return false;
+        }
         if let Some(request_id) = run.active_question() {
             return self.answer_next_question(session_id, &request_id, text);
         }

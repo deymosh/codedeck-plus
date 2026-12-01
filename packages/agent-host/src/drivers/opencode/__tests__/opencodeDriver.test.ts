@@ -204,6 +204,106 @@ describe('OpenCode forking a conversation', () => {
   });
 });
 
+describe('OpenCode reverting to before a prompt', () => {
+  const META = '\n\n<!-- emit-session-meta: … -->';
+  /** Four prompts; the third repeats the second, and each writes files, so
+   *  the snapshot at a boundary and the tree now differ. */
+  const conversation = () =>
+    fakeOpenCode({
+      holdStream: true,
+      session: { id: 'ses_1' },
+      messages: {
+        ses_1: [
+          { id: 'msg_1', text: `alpha one${META}` },
+          { id: 'msg_2', text: 'beta two', writes: { 'src/b.ts': 'beta', 'notes.txt': 'kept' } },
+          { id: 'msg_3', text: 'beta two', writes: { 'src/b.ts': 'beta again' } },
+          { id: 'msg_4', text: 'gamma three', writes: { 'src/c.ts': 'gamma' } },
+        ],
+      },
+    });
+
+  function sessionOf(client: OpenCodeClient) {
+    const ctx = recordingContext();
+    const session = OpenCodeDriver.withClient(client).startSession({ sessionId: 's1', agent: 'opencode', cwd: '/tmp' }, ctx);
+    return { ctx, session };
+  }
+
+  it('restores the files the reverted turns changed and cuts the conversation before the prompt', async () => {
+    const server = conversation();
+    const { ctx, session } = sessionOf(server.client);
+    await ctx.waitFor((e) => e.type === 'ready');
+
+    // The second of two identical prompts: the turns after it changed
+    // src/b.ts, and created src/c.ts; notes.txt was written before it.
+    expect(await session.revert!({ text: 'beta two', occurrence: 1 })).toEqual(['src/b.ts', 'src/c.ts']);
+    expect(server.client.session.revert.stage).toHaveBeenCalledWith({ sessionID: 'ses_1', messageID: 'msg_3', files: true });
+    // The reverted prompts are no longer the conversation.
+    expect(server.state.messages.get('ses_1')!.map((m) => m.id)).toEqual(['msg_1', 'msg_2']);
+    expect(server.state.createdSessions.get('ses_1')!.revert).toBeUndefined();
+    await session.end();
+  });
+
+  it('matches the first prompt under the request the bridge appended to it', async () => {
+    const server = conversation();
+    const { ctx, session } = sessionOf(server.client);
+    await ctx.waitFor((e) => e.type === 'ready');
+    expect(await session.revert!({ text: 'alpha one', occurrence: 0 })).toEqual(['src/b.ts', 'notes.txt', 'src/c.ts']);
+    expect(server.client.session.revert.stage).toHaveBeenCalledWith({ sessionID: 'ses_1', messageID: 'msg_1', files: true });
+    expect(server.state.messages.get('ses_1')).toEqual([]);
+    await session.end();
+  });
+
+  it('rejects without touching the conversation when the prompt is not there', async () => {
+    const server = conversation();
+    const { ctx, session } = sessionOf(server.client);
+    await ctx.waitFor((e) => e.type === 'ready');
+    await expect(session.revert!({ text: 'beta two', occurrence: 2 })).rejects.toThrow(/no message "beta two" to go back to/);
+    expect(server.client.session.revert.stage).not.toHaveBeenCalled();
+    expect(server.state.messages.get('ses_1')).toHaveLength(4);
+    await session.end();
+  });
+
+  it('refuses where OpenCode keeps no snapshot, leaving the session as it was', async () => {
+    // No git repository: stage answers no snapshot and restores nothing, so
+    // the revert is refused rather than done halfway.
+    const server = fakeOpenCode({ holdStream: true, gitRepo: false, session: { id: 'ses_1' }, messages: { ses_1: [{ id: 'msg_1', text: 'alpha' }, { id: 'msg_2', text: 'beta' }] } });
+    const { ctx, session } = sessionOf(server.client);
+    await ctx.waitFor((e) => e.type === 'ready');
+    await expect(session.revert!({ text: 'beta', occurrence: 0 })).rejects.toThrow(/snapshots a revert restores in a git repository/);
+    expect(server.client.session.revert.clear).toHaveBeenCalledWith({ sessionID: 'ses_1' });
+    expect(server.state.messages.get('ses_1')).toHaveLength(2);
+    expect(server.state.createdSessions.get('ses_1')!.revert).toBeUndefined();
+    await session.end();
+  });
+
+  it('does not count the prompts a staged undo took back', async () => {
+    // An uncommitted /undo leaves its messages listed and names the cut;
+    // the prompts from there on are not the conversation any more.
+    const server = fakeOpenCode({
+      holdStream: true,
+      session: { id: 'ses_1', revert: { messageID: 'msg_4' } },
+      messages: {
+        ses_1: [
+          { id: 'msg_1', text: 'alpha' },
+          { id: 'msg_2', text: 'beta' },
+          { id: 'msg_3', text: 'gamma' },
+          { id: 'msg_4', text: 'gamma' },
+        ],
+      },
+    });
+    const { ctx, session } = sessionOf(server.client);
+    await ctx.waitFor((e) => e.type === 'ready');
+    await session.revert!({ text: 'gamma', occurrence: 0 });
+    expect(server.client.session.revert.stage).toHaveBeenCalledWith({ sessionID: 'ses_1', messageID: 'msg_3', files: true });
+    await session.end();
+  });
+
+  it('advertises that a revert restores shell changes too', () => {
+    const info = OpenCodeDriver.withClient(conversation().client).info();
+    expect(info.supports).toMatchObject({ revert: true, revertShell: true });
+  });
+});
+
 describe('OpenCode resuming a conversation', () => {
   /** The session_restart notices the session reported. */
   const notices = (ctx: ReturnType<typeof start>) =>

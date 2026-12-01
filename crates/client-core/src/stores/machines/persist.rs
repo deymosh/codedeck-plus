@@ -29,6 +29,7 @@ pub fn serialize_machines(machines: &BTreeMap<String, MachineView>) -> String {
                 s.commands = None;
                 s.mcp = None;
                 s.personas = None;
+                s.revert = None;
             }
             m
         })

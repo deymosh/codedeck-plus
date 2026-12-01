@@ -14,10 +14,12 @@
  * Starting with `resume: "lost"` ends at once with `resumeLost`, like an
  * agent whose conversation is gone. A `fork` copies the prompts its source
  * conversation received before the named one (this host process remembers
- * them), and ends with an error when that prompt is not there.
+ * them), and ends with an error when that prompt is not there; a revert
+ * drops the named prompt and those after it, so `history` stops listing
+ * them.
  */
 import type { Driver, DriverSession, McpManager, McpState, PluginManager, PluginState, SessionContext, SessionMcpState } from '../../sdk/driver';
-import { findForkPrompt, forkPointMissing } from '../../sdk/fork';
+import { findForkPrompt, forkPointMissing, revertPointMissing } from '../../sdk/fork';
 import { serverInfo } from '../../sdk/mcp';
 import { now, PERMISSION_ALLOW, PERMISSION_DENY } from '../../sdk/tools';
 import type {
@@ -29,6 +31,7 @@ import type {
   OutputEntry,
   Persona,
   PluginAction,
+  RevertPoint,
   SessionOption,
   SlashCommand,
   StartSession,
@@ -168,6 +171,14 @@ class FakeSession implements DriverSession {
 
   async interrupt(): Promise<void> {}
 
+  /** Drops the prompt and every one after it; the fake changes no files. */
+  async revert(point: RevertPoint): Promise<string[]> {
+    const at = findForkPrompt(this.prompts, (p) => p, point);
+    if (at < 0) throw new Error(revertPointMissing(point));
+    this.prompts.length = at;
+    return [];
+  }
+
   async setOption(option: SessionOption, value: string): Promise<void> {
     if (value === 'invalid') throw new Error(`the fake agent refuses ${option} '${value}'`);
     if (option === 'mode') this.mode = value;
@@ -285,7 +296,7 @@ export class FakeDriver implements Driver {
       ],
       defaultMode: 'default',
       defaultPersona: 'build',
-      supports: { models: true, usage: true, providers: false, interrupt: true, steer: true, fork: true, commands: true, plugins: true, mcp: true, tasks: false, personas: true },
+      supports: { models: true, usage: true, providers: false, interrupt: true, steer: true, fork: true, revert: true, commands: true, plugins: true, mcp: true, tasks: false, personas: true },
       credentials: [{ id: 'fake_token', label: 'Fake token', envVar: 'FAKE_AGENT_TOKEN' }],
     };
   }

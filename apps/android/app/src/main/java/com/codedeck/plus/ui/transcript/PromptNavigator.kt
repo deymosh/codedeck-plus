@@ -15,15 +15,21 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.CallSplit
+import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.codedeck.plus.ui.components.ConfirmDialog
 import com.codedeck.plus.ui.components.DeckSheet
 import com.codedeck.plus.ui.components.IconAction
 import com.codedeck.plus.ui.components.Note
@@ -44,6 +50,21 @@ data class PromptMark(val key: String, val text: String, val item: Int, val seq:
  * machine refuses one while the turn runs.
  */
 class PromptFork(val anyPrompt: Boolean, val busy: Boolean, val onFork: (PromptMark) -> Unit)
+
+/**
+ * Reverting the session, in place, to before one of its prompts (the agent's
+ * `supportsRevert`): the conversation and the files go back, the prompt
+ * returns to the composer. [busy] holds every revert back — the turn runs,
+ * or a revert is already on its way. Without [revertsShell] the agent
+ * restores only its own file edits, which the confirmation says.
+ */
+class PromptRevert(val busy: Boolean, val revertsShell: Boolean, val onRevert: (PromptMark) -> Unit)
+
+/** The confirmation a revert asks for. */
+internal fun revertConfirmBody(revertsShell: Boolean): String =
+    "The conversation goes back to before this prompt, and the files the agent changed since are restored. " +
+        "The prompt comes back to the composer." +
+        if (revertsShell) "" else "\n\nChanges made by shell commands are not undone."
 
 /**
  * The user's prompts in the transcript list, in order, each with the item a
@@ -77,7 +98,8 @@ private val WHITESPACE = Regex("\\s+")
 fun currentPrompt(prompts: List<PromptMark>, firstVisible: Int): Int? =
     prompts.indexOfLast { it.item <= firstVisible }.takeIf { it >= 0 }
 
-/** Every prompt of the session, to jump to one or fork from it. Opens on [current]. */
+/** Every prompt of the session, to jump to one, fork from it or revert to
+ *  before it. Opens on [current]. */
 @Composable
 fun PromptsSheet(
     prompts: List<PromptMark>,
@@ -85,9 +107,10 @@ fun PromptsSheet(
     onJump: (PromptMark) -> Unit,
     onDismiss: () -> Unit,
     fork: PromptFork? = null,
+    revert: PromptRevert? = null,
 ) {
     DeckSheet(onDismiss, skipPartiallyExpanded = false) {
-        PromptsSheetContent(prompts, current, onJump, onDismiss, fork = fork)
+        PromptsSheetContent(prompts, current, onJump, onDismiss, fork = fork, revert = revert)
     }
 }
 
@@ -113,12 +136,31 @@ fun PromptsSheetContent(
     onClose: () -> Unit,
     list: LazyListState = rememberLazyListState(initialFirstVisibleItemIndex = maxOf(0, (current ?: 0) - 1)),
     fork: PromptFork? = null,
+    revert: PromptRevert? = null,
 ) {
     SheetHeader(title = "Prompts", subtitle = null, leading = Icons.Outlined.Close to onClose)
-    if (fork?.busy == true) {
+    val held = when {
+        fork?.busy == true && revert != null -> "A prompt can be forked or reverted to once the turn ends."
+        fork?.busy == true -> "A prompt can be forked once the turn ends."
+        else -> null
+    }
+    if (held != null) {
         Row(Modifier.padding(horizontal = Tokens.Space3, vertical = Tokens.Space2)) {
-            Note("A prompt can be forked once the turn ends.")
+            Note(held)
         }
+    }
+    var confirming by remember { mutableStateOf<PromptMark?>(null) }
+    confirming?.let { prompt ->
+        ConfirmDialog(
+            title = "Revert to before this prompt?",
+            body = revertConfirmBody(revert?.revertsShell == true),
+            confirm = "Revert",
+            onConfirm = {
+                confirming = null
+                revert?.onRevert(prompt)
+            },
+            onDismiss = { confirming = null },
+        )
     }
     LazyColumn(
         state = list,
@@ -153,6 +195,9 @@ fun PromptsSheetContent(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+                if (revert != null && prompt.seq != null && !revert.busy) {
+                    IconAction(Icons.AutoMirrored.Outlined.Undo, "Revert to before this", onClick = { confirming = prompt }, tint = Tokens.TextMuted)
+                }
                 if (fork != null && forkable(prompts, i, fork)) {
                     IconAction(Icons.AutoMirrored.Outlined.CallSplit, "Fork from here", onClick = { fork.onFork(prompt) }, tint = Tokens.TextMuted)
                 }

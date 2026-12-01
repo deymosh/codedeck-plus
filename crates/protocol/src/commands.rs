@@ -180,6 +180,25 @@ pub struct ForkSessionMsg {
     pub seq: u64,
 }
 
+/// `revert-session`: take `session_id` back to before the prompt at
+/// transcript entry `seq` (a user message), in place. The agent restores the
+/// files its edits changed since then (with `supports.revertShell`, what
+/// shell commands changed too) and continues its conversation from the
+/// message before the prompt. The transcript stays append-only: the bridge
+/// appends a `revert` entry naming `seq`, and a client folds the entries
+/// from `seq` up to it into one row.
+///
+/// Answered with `revert-ack`. Refused while the turn runs or a card waits
+/// on the user, for an entry that is not a prompt or that an earlier revert
+/// already took back, and when the agent lacks `supports.revert`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RevertSessionMsg {
+    pub session_id: String,
+    #[specta(type = specta_typescript::Number)]
+    pub seq: u64,
+}
+
 /// A command with nothing to say beyond its `type`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct BareMsg {}
@@ -670,6 +689,9 @@ pub enum PhoneToBridge {
     CreateSession(CreateSessionMsg),
     /// A new session from an earlier point of one (see [`ForkSessionMsg`]).
     ForkSession(ForkSessionMsg),
+    /// Take a session back to before one of its prompts (see
+    /// [`RevertSessionMsg`]).
+    RevertSession(RevertSessionMsg),
     RefreshSessions(BareMsg),
     CloseSession(SessionIdMsg),
     Interrupt(SessionIdMsg),

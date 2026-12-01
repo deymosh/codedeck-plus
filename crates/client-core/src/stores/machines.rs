@@ -17,7 +17,7 @@ use protocol::common::{
     AgentAction, CredentialStatus, McpAction, PluginAction, RemoteSessionInfo, SignInStatus, UsageData,
 };
 use protocol::events::{
-    AccountSignInMsg, AccountsMsg, AgentAckMsg, AgentStyleMsg, CommandsMsg, McpAckMsg, McpServersMsg, ModelsMsg,
+    AccountSignInMsg, AccountsMsg, AgentAckMsg, AgentStyleMsg, RevertAckMsg, CommandsMsg, McpAckMsg, McpServersMsg, ModelsMsg,
     PermissionRulesMsg, PersonasMsg, PluginAckMsg, PluginsMsg, ProviderProfilesMsg, SessionListMsg, SessionMcpMsg,
 };
 
@@ -34,7 +34,7 @@ pub use persist::{hydrate_dismissed, hydrate_machines, serialize_dismissed, seri
 pub use view::{
     AgentAccounts, AgentActionState, AgentDefaults, AgentMcp, AgentModels, AgentPermissionRules,
     AgentPlugins, Dismissed, Incompatible, ListingPresence, MachineView, McpFailure, PersonaList,
-    PluginFailure, PluginNotice, SessionCommands, SessionMcp, SessionView, SignInView,
+    PluginFailure, PluginNotice, SessionCommands, SessionMcp, SessionRevert, SessionView, SignInView,
 };
 use merge::with_guarded_title;
 
@@ -100,13 +100,18 @@ enum Unanswered {
     Account { agent: String, account: String },
     /// A switch of one server in a running session.
     SessionMcp { session_id: String, name: String },
+    /// A revert of a session to before the prompt at `seq`.
+    Revert { session_id: String, seq: u64 },
 }
 
 impl Unanswered {
     /// How long the bridge may take to answer it.
     fn timeout_ms(&self) -> u64 {
         match self {
-            Self::Plugin { .. } | Self::AgentAction { action: AgentAction::Remove, .. } => SLOW_SETTINGS_ANSWER_TIMEOUT_MS,
+            // A revert can restart the agent's session to cut its conversation.
+            Self::Plugin { .. } | Self::AgentAction { action: AgentAction::Remove, .. } | Self::Revert { .. } => {
+                SLOW_SETTINGS_ANSWER_TIMEOUT_MS
+            }
             _ => SETTINGS_ANSWER_TIMEOUT_MS,
         }
     }
@@ -462,6 +467,7 @@ impl MachinesState {
                 commands: prior.and_then(|p| p.commands.clone()),
                 mcp: prior.and_then(|p| p.mcp.clone()),
                 personas: prior.and_then(|p| p.personas.clone()),
+                revert: prior.and_then(|p| p.revert.clone()),
             };
             m.sessions.insert(info.id.clone(), view);
         });
@@ -851,6 +857,41 @@ impl MachinesState {
         );
     }
 
+    /// A `revert-session` was sent: the session shows it busy until the
+    /// machine answers.
+    pub fn revert_sent(&mut self, machine_pubkey: &str, session_id: &str, seq: u64, now: u64) {
+        self.with_machine(machine_pubkey, |m| {
+            if let Some(s) = m.sessions.get_mut(session_id) {
+                s.revert = Some(SessionRevert { seq, busy: true, error: None });
+            }
+        });
+        self.record_unanswered(machine_pubkey, Unanswered::Revert { session_id: session_id.to_string(), seq }, now);
+    }
+
+    /// The machine answered a revert: one that worked leaves nothing to show
+    /// (its `revert` entry is in the transcript), one that did not says why.
+    pub fn apply_revert_ack(&mut self, machine_pubkey: &str, msg: &RevertAckMsg) {
+        self.with_machine(machine_pubkey, |m| {
+            let Some(s) = m.sessions.get_mut(&msg.session_id) else { return };
+            s.revert = (!msg.success).then(|| SessionRevert {
+                seq: msg.seq,
+                busy: false,
+                error: Some(msg.error.clone().unwrap_or_else(|| "The session could not be reverted.".into())),
+            });
+        });
+    }
+
+    /// The user read why a revert failed.
+    pub fn dismiss_revert_error(&mut self, machine_pubkey: &str, session_id: &str) {
+        self.with_machine(machine_pubkey, |m| {
+            if let Some(s) = m.sessions.get_mut(session_id) {
+                if s.revert.as_ref().is_some_and(|r| !r.busy) {
+                    s.revert = None;
+                }
+            }
+        });
+    }
+
     /// Remember a change just sent, so [`Self::expire_unanswered`] can give up
     /// on it if no answer comes. Resending the same change replaces its
     /// timestamp rather than adding a second entry: the answer settles it
@@ -967,6 +1008,17 @@ impl MachinesState {
                 }
                 held.busy.retain(|n| *n != name);
                 held.error = Some(NO_ANSWER.into());
+                true
+            }
+            Unanswered::Revert { session_id, seq } => {
+                let Some(revert) = m.sessions.get_mut(&session_id).and_then(|s| s.revert.as_mut()) else {
+                    return false;
+                };
+                if !revert.busy || revert.seq != seq {
+                    return false;
+                }
+                revert.busy = false;
+                revert.error = Some(NO_ANSWER.into());
                 true
             }
         }

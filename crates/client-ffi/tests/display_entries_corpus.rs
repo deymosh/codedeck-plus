@@ -28,11 +28,14 @@ use serde_json::json;
 /// a background task that failed, an error, a
 /// status line, a notice, a plan, a plan approval, a single question, a
 /// two-question ask, a resolved permission and a pending one a hook asked
-/// for.
+/// for; and a prompt a revert took back, folded.
 fn corpus() -> Vec<SeqEntry> {
     let wire = [
         json!({"entryType":"text","role":"user","text":"port the connection reducer to rust"}),
         json!({"entryType":"text","role":"agent","text":"## Refactor plan\n\nHere's what I'll do, in order."}),
+        json!({"entryType":"text","role":"user","text":"use tokio's pool instead"}),
+        json!({"entryType":"text","role":"agent","text":"Switching the pool to tokio."}),
+        json!({"entryType":"revert","toSeq":3,"files":["packages/core/src/nostr/pool.ts"]}),
         json!({"entryType":"thinking","text":"Start with the pool."}),
         json!({"entryType":"text","role":"agent","text":"Reading the pool first."}),
         json!({"entryType":"tool_call","callId":"tu-read","toolName":"Read","kind":"read","title":"pool.ts","locations":["packages/core/src/nostr/pool.ts"]}),
@@ -105,9 +108,9 @@ fn corpus() -> Vec<SeqEntry> {
         .map(|(i, mut v)| {
             at_ms += match i {
                 0 => 0,
-                8 => 40_000,
-                12 => 3_400,
-                14 => 26_700,
+                11 => 40_000,
+                15 => 3_400,
+                17 => 26_700,
                 _ => 1_200,
             };
             v["timestamp"] = json!(format!("2026-09-16T00:{:02}:{:02}.{:03}Z", at_ms / 60_000, at_ms / 1_000 % 60, at_ms % 1_000));

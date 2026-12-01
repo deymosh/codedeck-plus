@@ -140,6 +140,18 @@ describe('buildQueryOptions (CDX-062 fallbackModel tri-state)', () => {
     expect(buildQueryOptions(baseOpts()).includePartialMessages).toBe(true);
   });
 
+  it('turns file checkpoints on for every query, so a prompt can be taken back', () => {
+    expect(buildQueryOptions(baseOpts()).enableFileCheckpointing).toBe(true);
+    expect(buildQueryOptions(baseOpts({ resume: 'sdk-old' })).enableFileCheckpointing).toBe(true);
+  });
+
+  it('a revert resumes up to the message before the prompt', () => {
+    const cut = buildQueryOptions(baseOpts({ resume: 'sdk-old', resumeSessionAt: 'msg-1' }));
+    expect(cut.resume).toBe('sdk-old');
+    expect(cut.resumeSessionAt).toBe('msg-1');
+    expect(cut.sessionId).toBeUndefined();
+  });
+
   it('loads the local settings source too, so a phone session obeys settings.local.json', () => {
     expect(buildQueryOptions(baseOpts()).settingSources).toEqual(['user', 'project', 'local']);
   });
@@ -211,7 +223,13 @@ describe('isProviderBoundSession (CDX-071)', () => {
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { claudeProjectDirs, sdkConversationExists } from '../facade';
+import {
+  claudeProjectDirs,
+  forgetRevertCut,
+  rememberRevertCut,
+  revertCut,
+  sdkConversationExists,
+} from '../facade';
 
 /**
  * Measured on the real Claude CLI 2.1.220 (run-sheet check 43, 2026-08-09), via
@@ -356,6 +374,43 @@ describe('claudeProjectDirs / sdkConversationExists (CDX-076)', () => {
       (id, cwd) => sdkConversationExists(id, cwd, { CLAUDE_CONFIG_DIR: configDir }),
     );
     expect((options as { sessionId?: string }).sessionId).toBe('never-ran');
+  });
+});
+
+describe('a revert cut left beside the conversation', () => {
+  let configDir: string;
+  let project: string;
+  const cwd = '/work/project';
+  const env = () => ({ CLAUDE_CONFIG_DIR: configDir });
+
+  beforeEach(() => {
+    configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-revert-'));
+    project = path.join(configDir, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'));
+    fs.mkdirSync(project, { recursive: true });
+    fs.writeFileSync(path.join(project, 'sess-1.jsonl'), '{}\n');
+  });
+  afterEach(() => {
+    fs.rmSync(configDir, { recursive: true, force: true });
+  });
+
+  it('is written beside the transcript it belongs to, and read back', () => {
+    expect(rememberRevertCut('sess-1', cwd, { at: 'msg-a', last: 'msg-z' }, env())).toBe(true);
+    expect(revertCut('sess-1', cwd, env())).toEqual({ at: 'msg-a', last: 'msg-z' });
+    // A conversation of its own: no marker, no cut.
+    expect(revertCut('sess-2', cwd, env())).toBeUndefined();
+  });
+
+  it('is removed once the transcript carries the cut', () => {
+    rememberRevertCut('sess-1', cwd, { at: 'msg-a', last: 'msg-z' }, env());
+    forgetRevertCut('sess-1', cwd, env());
+    expect(revertCut('sess-1', cwd, env())).toBeUndefined();
+  });
+
+  it('an unreadable marker reads as no cut rather than a guess', () => {
+    fs.writeFileSync(path.join(project, 'sess-1.codedeck-revert'), 'not json');
+    expect(revertCut('sess-1', cwd, env())).toBeUndefined();
+    fs.writeFileSync(path.join(project, 'sess-1.codedeck-revert'), '{"at":"a"}');
+    expect(revertCut('sess-1', cwd, env())).toBeUndefined();
   });
 });
 

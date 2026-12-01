@@ -26,6 +26,7 @@ import type {
   PermissionRule,
   Persona,
   PlanOutcome,
+  RevertPoint,
   SignInAttempt,
   SignInStatus,
   PluginAction,
@@ -71,6 +72,13 @@ export interface DriverSession {
    *  an agent whose catalog entry `supports.tasks`. Its next entry says it
    *  stopped. Rejects with the agent's reason when it cannot. */
   stopTask?(taskId: string): Promise<void>;
+  /** Take the session back to before one of its prompts, for an agent
+   *  whose catalog entry `supports.revert`; called only while the turn is
+   *  idle. Restore the files the agent's edits changed since the prompt and
+   *  continue the conversation from the message before it (a new
+   *  conversation id goes out as `info.nativeSessionId`). Resolves with the
+   *  files restored; rejects with the agent's reason when nothing was. */
+  revert?(point: RevertPoint): Promise<string[]>;
   /** Apply a mode / effort / model change. Rejects when the agent refuses. */
   setOption(option: SessionOption, value: string): Promise<void>;
   /** Subscription usage for this session's account, if the agent has any. */

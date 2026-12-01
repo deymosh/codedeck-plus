@@ -225,6 +225,13 @@ export class AgentHost {
         await session.stopTask(message.payload.taskId);
         return ack();
       }
+      case 'revert-session': {
+        const { sessionId, text, occurrence } = message.payload;
+        const session = this.session(sessionId);
+        if (!session.revert) throw new Error('This agent cannot revert a session');
+        const files = await session.revert({ text, occurrence });
+        return { kind: 'reverted', payload: files.length > 0 ? { files } : {} };
+      }
       case 'set-option':
         await this.session(message.payload.sessionId).setOption(message.payload.option, message.payload.value);
         return ack();

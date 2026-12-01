@@ -72,6 +72,7 @@ mod tests {
         bridge_rt(json!({"v":1,"id":"5","kind":"prompt","payload":{"sessionId":"s","text":"hi"}}));
         bridge_rt(json!({"v":1,"id":"6","kind":"interrupt","payload":{"sessionId":"s"}}));
         bridge_rt(json!({"v":1,"id":"6b","kind":"stop-task","payload":{"sessionId":"s","taskId":"b1"}}));
+        bridge_rt(json!({"v":1,"id":"6c","kind":"revert-session","payload":{"sessionId":"s","text":"fix it","occurrence":0}}));
         let set = bridge_rt(json!({"v":1,"id":"7","kind":"set-option","payload":{"sessionId":"s","option":"effort","value":"max"}}));
         assert!(matches!(set.message, BridgeMessage::SetOption { option: SessionOption::Effort, .. }));
         bridge_rt(json!({"v":1,"id":"8","kind":"list-models","payload":{"agent":"opencode"}}));
@@ -119,19 +120,21 @@ mod tests {
         host_rt(json!({"v":1,"id":"1","kind":"initialized","payload":{"hostVersion":"1","agents":[{
             "id":"claude-code","displayName":"Claude Code",
             "modes":[{"id":"plan","label":"Plan"}],"efforts":[],"defaultMode":"default",
-            "supports":{"models":true,"usage":true,"providers":true,"providerModels":false,"interrupt":true,"steer":false,"fork":false,"commands":true,"plugins":true,"mcp":true,"tasks":true,"permissionRules":false,"accounts":false,"personas":false},
+            "supports":{"models":true,"usage":true,"providers":true,"providerModels":false,"interrupt":true,"steer":false,"fork":false,"revert":false,"revertShell":false,"commands":true,"plugins":true,"mcp":true,"tasks":true,"permissionRules":false,"accounts":false,"personas":false},
             "credentials":[{"id":"anthropic_api_key","label":"Anthropic API key","envVar":"ANTHROPIC_API_KEY"}],
             "install":{"state":"ready"}
         },{
             "id":"opencode","displayName":"OpenCode","modes":[],"efforts":[],"defaultPersona":"build",
-            "supports":{"models":false,"usage":false,"providers":false,"providerModels":true,"interrupt":true,"steer":false,"fork":false,"commands":false,"plugins":false,"mcp":false,"tasks":false,"permissionRules":true,"accounts":false,"personas":true},
+            "supports":{"models":false,"usage":false,"providers":false,"providerModels":true,"interrupt":true,"steer":false,"fork":false,"revert":false,"revertShell":false,"commands":false,"plugins":false,"mcp":false,"tasks":false,"permissionRules":true,"accounts":false,"personas":true},
             "credentials":[],"unavailableReason":"The OpenCode server failed to start","install":{"state":"ready","removable":true}
         },{
             "id":"deepseek-harness","displayName":"DeepSeek Harness","modes":[],"efforts":[],
-            "supports":{"models":false,"usage":false,"providers":false,"providerModels":false,"interrupt":false,"steer":false,"fork":false,"commands":false,"plugins":false,"mcp":false,"tasks":false,"permissionRules":false,"accounts":false,"personas":false},
+            "supports":{"models":false,"usage":false,"providers":false,"providerModels":false,"interrupt":false,"steer":false,"fork":false,"revert":false,"revertShell":false,"commands":false,"plugins":false,"mcp":false,"tasks":false,"permissionRules":false,"accounts":false,"personas":false},
             "credentials":[],"install":{"state":"not_installed"}
         }]}}));
         host_rt(json!({"v":1,"id":"2","kind":"ack"}));
+        host_rt(json!({"v":1,"id":"2b","kind":"reverted","payload":{"files":["src/a.rs"]}}));
+        host_rt(json!({"v":1,"id":"2c","kind":"reverted","payload":{}}));
         host_rt(json!({"v":1,"id":"3","kind":"error","payload":{"message":"no such agent"}}));
         host_rt(json!({"v":1,"id":"4","kind":"models","payload":{"models":[{"id":"m","label":"M"}],"defaultModel":"m"}}));
         host_rt(json!({"v":1,"id":"5","kind":"usage","payload":{}}));
@@ -176,7 +179,7 @@ mod tests {
         let placeholder = |install: serde_json::Value| {
             json!({"v":1,"kind":"agent-changed","payload":{"agent":{
                 "id":"opencode","displayName":"OpenCode","modes":[],"efforts":[],
-                "supports":{"models":false,"usage":false,"providers":false,"providerModels":false,"interrupt":false,"steer":false,"fork":false,"commands":false,"plugins":false,"mcp":false,"tasks":false,"permissionRules":false,"accounts":false,"personas":false},
+                "supports":{"models":false,"usage":false,"providers":false,"providerModels":false,"interrupt":false,"steer":false,"fork":false,"revert":false,"revertShell":false,"commands":false,"plugins":false,"mcp":false,"tasks":false,"permissionRules":false,"accounts":false,"personas":false},
                 "credentials":[],"install":install}}})
         };
         let changed = host_rt(placeholder(json!({"state":"installing"})));

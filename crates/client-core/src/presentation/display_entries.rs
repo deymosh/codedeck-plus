@@ -31,6 +31,10 @@
 //!   the outcome shown) and renders nothing itself.
 //! - `notice` → a lifecycle / notice line; `status` → a status line; `error` →
 //!   an error row; `turn_complete` and empty status lines → hidden.
+//! - `revert` → the entries from its `toSeq` up to it are no longer the
+//!   conversation: they fold into one `reverted` row, built the same way and
+//!   shown only when opened. A later revert that reaches back further folds
+//!   an earlier one, row and all.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -319,6 +323,18 @@ pub enum DisplayEntry {
         status: TaskStatus,
         summary: Option<String>,
     },
+    /// Entries a revert took back (`seq` up to the revert's own entry), as
+    /// the rows they made; shown folded.
+    Reverted {
+        seq: u64,
+        /// The `revert` entry's own seq.
+        revert_seq: u64,
+        /// The prompts it took back, nested reverts' included.
+        prompts: u32,
+        /// The files the agent restored.
+        files: Vec<String>,
+        rows: Vec<DisplayEntry>,
+    },
     PermissionRequest {
         seq: u64,
         request_id: String,
@@ -356,6 +372,7 @@ impl DisplayEntry {
             | DisplayEntry::PlanApproval { seq, .. }
             | DisplayEntry::Question { seq, .. }
             | DisplayEntry::Task { seq, .. }
+            | DisplayEntry::Reverted { seq, .. }
             | DisplayEntry::PermissionRequest { seq, .. } => *seq,
         }
     }
@@ -514,7 +531,72 @@ fn step_span(step: &ToolStep, at: Option<u64>, ended: Option<u64>) -> Option<(u6
     }
 }
 
+/// A revert's span: the entries from `from` (the prompt) up to `at` (the
+/// `revert` entry itself).
+struct Fold<'a> {
+    from: u64,
+    at: u64,
+    files: &'a [String],
+}
+
+impl Fold<'_> {
+    fn holds(&self, seq: u64) -> bool {
+        (self.from..=self.at).contains(&seq)
+    }
+}
+
+/// The reverts no later revert folds, in transcript order. Two spans either
+/// nest or are apart: a bridge refuses to revert to a prompt a revert
+/// already took back.
+fn outer_folds(source: &[SeqEntry]) -> Vec<Fold<'_>> {
+    let all: Vec<Fold> = source
+        .iter()
+        .filter_map(|e| match &e.entry.body {
+            EntryBody::Revert { to_seq, files } if *to_seq < e.seq => Some(Fold { from: *to_seq, at: e.seq, files }),
+            _ => None,
+        })
+        .collect();
+    let outer = |f: &Fold| !all.iter().any(|g| g.at != f.at && g.from <= f.from && f.at < g.at);
+    all.iter().filter(|f| outer(f)).map(|f| Fold { from: f.from, at: f.at, files: f.files }).collect()
+}
+
+/// Whether a revert took the entry at `seq` back: it is history, not the
+/// conversation (a revert entry itself included).
+pub fn reverted_seqs(source: &[SeqEntry]) -> impl Fn(u64) -> bool + '_ {
+    let folds = outer_folds(source);
+    move |seq| folds.iter().any(|f| f.holds(seq))
+}
+
 pub fn build_display_entries(source: &[SeqEntry]) -> Vec<DisplayEntry> {
+    let folds = outer_folds(source);
+    if folds.is_empty() {
+        return build_rows(source);
+    }
+    let kept: Vec<SeqEntry> = source.iter().filter(|e| !folds.iter().any(|f| f.holds(e.seq))).cloned().collect();
+    let mut rows = build_rows(&kept);
+    for fold in folds {
+        let taken: Vec<SeqEntry> = source.iter().filter(|e| fold.from <= e.seq && e.seq < fold.at).cloned().collect();
+        let mut prompts = taken.iter().filter(|e| matches!(&e.entry.body, EntryBody::Text { role: Role::User, .. })).count();
+        // The span starts at its prompt; a transcript loaded only from later
+        // on still took that one back.
+        if taken.first().is_none_or(|e| e.seq != fold.from) {
+            prompts += 1;
+        }
+        rows.push(DisplayEntry::Reverted {
+            seq: fold.from,
+            revert_seq: fold.at,
+            prompts: u32::try_from(prompts).unwrap_or(u32::MAX),
+            files: fold.files.to_vec(),
+            rows: build_display_entries(&taken),
+        });
+    }
+    // Every row keys on a seq no other row has, so the order is the
+    // transcript's.
+    rows.sort_by_key(DisplayEntry::seq);
+    rows
+}
+
+fn build_rows(source: &[SeqEntry]) -> Vec<DisplayEntry> {
     // Results by call id, with when each landed, and the calls that exist,
     // so a call carries its result wherever it landed and a paired result
     // never renders twice.
@@ -785,8 +867,9 @@ pub fn build_display_entries(source: &[SeqEntry]) -> Vec<DisplayEntry> {
                     b.display.push(DisplayEntry::Status { seq, text: UNSUPPORTED_ENTRY.to_string() });
                 }
             }
-            // Filtered above; listed so a new entry kind is a compile error here.
-            EntryBody::Resolved { .. } | EntryBody::TurnComplete {} => {}
+            // Filtered above (a revert folds its span before rows are
+            // built); listed so a new entry kind is a compile error here.
+            EntryBody::Resolved { .. } | EntryBody::TurnComplete {} | EntryBody::Revert { .. } => {}
         }
     }
 
@@ -930,6 +1013,7 @@ mod tests {
                 DisplayEntry::Notice { .. } => "notice",
                 DisplayEntry::PlanApproval { .. } => "plan_approval",
                 DisplayEntry::Question { .. } => "question",
+                DisplayEntry::Reverted { .. } => "reverted",
                 DisplayEntry::PermissionRequest { .. } => "permission",
                 DisplayEntry::Task { .. } => "task",
             })
@@ -1335,5 +1419,81 @@ mod tests {
         assert_eq!(v[0]["steps"][0]["toolKind"], "execute");
         assert_eq!(v[1]["kind"], "notice");
         assert_eq!(v[1]["notice"], "auth_error");
+    }
+
+    fn user(text: &str) -> serde_json::Value {
+        json!({"entryType":"text","role":"user","text":text})
+    }
+    fn agent(text: &str) -> serde_json::Value {
+        json!({"entryType":"text","role":"agent","text":text})
+    }
+    fn revert(to: u64, files: &[&str]) -> serde_json::Value {
+        json!({"entryType":"revert","toSeq":to,"files":files})
+    }
+
+    #[test]
+    fn a_revert_folds_what_it_took_back_into_one_row_and_the_conversation_goes_on() {
+        let d = build_display_entries(&seq(&[
+            user("write the parser"), // 1
+            agent("done"),            // 2
+            user("now add tests"),    // 3
+            call("c1"),               // 4
+            result("c1", "ok"),       // 5
+            agent("tests added"),     // 6
+            revert(3, &["tests.rs"]), // 7
+            user("add property tests instead"),
+        ]));
+        assert_eq!(kinds(&d), ["user", "agent", "reverted", "user"]);
+        let DisplayEntry::Reverted { seq, revert_seq, prompts, files, rows } = &d[2] else { panic!("{d:?}") };
+        assert_eq!((*seq, *revert_seq, *prompts), (3, 7, 1));
+        assert_eq!(files, &["tests.rs"]);
+        assert_eq!(kinds(rows), ["user", "tools", "agent"]);
+        // The call kept its result inside the fold.
+        let DisplayEntry::ToolGroup { steps, .. } = &rows[1] else { panic!("{rows:?}") };
+        assert!(matches!(&steps[0], ToolStep::Call { result: Some(_), .. }));
+    }
+
+    #[test]
+    fn a_later_revert_that_reaches_further_back_folds_the_earlier_one() {
+        let d = build_display_entries(&seq(&[
+            user("one"),   // 1
+            agent("a"),    // 2
+            user("two"),   // 3
+            agent("b"),    // 4
+            revert(3, &[]), // 5
+            user("three"), // 6
+            agent("c"),    // 7
+            revert(1, &[]), // 8
+        ]));
+        assert_eq!(kinds(&d), ["reverted"]);
+        let DisplayEntry::Reverted { seq: from, revert_seq, prompts, rows, .. } = &d[0] else { panic!("{d:?}") };
+        assert_eq!((*from, *revert_seq, *prompts), (1, 8, 3));
+        assert_eq!(kinds(rows), ["user", "agent", "reverted", "user", "agent"]);
+
+        // A span whose prompt is not loaded (the transcript starts later)
+        // still counts it.
+        let partial: Vec<SeqEntry> = seq(&[agent("a"), user("two"), agent("b"), revert(1, &[])])
+            .into_iter()
+            .map(|mut e| {
+                e.seq += 1;
+                e
+            })
+            .collect();
+        let d = build_display_entries(&partial);
+        assert!(matches!(&d[..], [DisplayEntry::Reverted { prompts: 2, .. }]), "{d:?}");
+
+        // Two reverts apart stay two rows.
+        let d = build_display_entries(&seq(&[user("one"), agent("a"), revert(1, &[]), user("two"), agent("b"), revert(4, &[])]));
+        assert_eq!(kinds(&d), ["reverted", "reverted"]);
+    }
+
+    #[test]
+    fn a_reverted_checklist_is_not_the_work_at_hand() {
+        let todos = |text: &str| json!({"entryType":"todos","items":[{"text":text,"status":"pending"}]});
+        let source = seq(&[user("plan it"), todos("first plan"), user("redo"), todos("second plan"), revert(3, &[])]);
+        let activity = crate::presentation::activity::build_activity(&source, &build_display_entries(&source)).unwrap();
+        assert_eq!(activity.todos[0].text, "first plan");
+        let reverted = reverted_seqs(&source);
+        assert_eq!((1..=5).map(&reverted).collect::<Vec<_>>(), [false, false, true, true, true]);
     }
 }

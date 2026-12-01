@@ -87,6 +87,7 @@ import com.codedeck.plus.ui.transcript.ActivityView
 import com.codedeck.plus.ui.transcript.DisplayEntry
 import com.codedeck.plus.ui.transcript.PendingPermissionSummary
 import com.codedeck.plus.ui.transcript.PromptFork
+import com.codedeck.plus.ui.transcript.PromptRevert
 import com.codedeck.plus.ui.transcript.parseActivity
 import com.codedeck.plus.ui.transcript.TranscriptList
 import com.codedeck.plus.ui.transcript.TranscriptRows
@@ -738,6 +739,19 @@ fun SessionScreen(
                     dispatch(UniffiIntent.ForkSession(machine = machine, sessionId = sessionId, seq = seq.toULong()))
                     onForked(known, prompt.full)
                 },
+                revert = if (agent?.supportsRevert == true) {
+                    PromptRevert(
+                        busy = session?.state in setOf("running", "waiting_permission", "waiting_question") || session?.revert?.busy == true,
+                        revertsShell = agent.supportsRevertShell,
+                    ) { prompt ->
+                        val seq = prompt.seq ?: return@PromptRevert
+                        dispatch(UniffiIntent.RevertSession(machine = machine, sessionId = sessionId, seq = seq.toULong()))
+                        // The prompt comes back to be edited and sent again.
+                        draft.setDraft(prompt.full)
+                    }
+                } else {
+                    null
+                },
             )
 
             if (docked == null && dockCard != null) {
@@ -804,6 +818,12 @@ fun SessionScreen(
                         .background(Tokens.Danger.copy(alpha = 0.12f))
                         .padding(Tokens.Space2),
                 )
+            }
+
+            if (docked == null) {
+                RevertStatus(session?.revert) {
+                    dispatch(UniffiIntent.DismissRevertError(machine = machine, sessionId = sessionId))
+                }
             }
 
             // The command menu takes the quick prompts' place while it is open;

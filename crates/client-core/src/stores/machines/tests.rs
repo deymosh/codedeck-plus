@@ -73,6 +73,7 @@ fn view(id: &str, presence: ListingPresence, last_listed_at: u64) -> SessionView
         commands: None,
         mcp: None,
         personas: None,
+        revert: None,
     }
 }
 
@@ -1393,4 +1394,42 @@ fn the_direct_target_is_the_advertised_endpoints_then_the_users_own() {
     assert!(!s.set_direct_endpoints("m", vec!["ws://192.168.1.20:7447".into()]), "no cleartext off Tor");
     assert!(!s.set_direct_endpoints("unknown", vec![]));
     assert!(s.set_direct_endpoints("m", vec!["ws://abc.onion:7448".into()]));
+}
+
+#[test]
+fn a_revert_is_busy_until_answered_says_why_it_failed_and_is_never_persisted() {
+    use protocol::events::RevertAckMsg;
+    let mut st = MachinesState::default();
+    st.apply_session_list("pk", &list(&[info("s1")], NONE()), 10);
+    let revert = |st: &MachinesState| st.machine("pk").unwrap().sessions["s1"].revert.clone();
+    let ack = |success: bool, error: Option<&str>| RevertAckMsg {
+        session_id: "s1".into(),
+        seq: 7,
+        success,
+        error: error.map(str::to_string),
+    };
+
+    st.revert_sent("pk", "s1", 7, 0);
+    assert_eq!(revert(&st), Some(SessionRevert { seq: 7, busy: true, error: None }));
+    // A heartbeat keeps it, as it keeps every per-session extra.
+    st.apply_session_list("pk", &list(&[info("s1")], NONE()), 20);
+    assert!(revert(&st).is_some_and(|r| r.busy));
+    assert_eq!(hydrate_machines(Some(&serialize_machines(&st.machines)))["pk"].sessions["s1"].revert, None);
+
+    st.apply_revert_ack("pk", &ack(false, Some("still working")));
+    assert_eq!(revert(&st), Some(SessionRevert { seq: 7, busy: false, error: Some("still working".into()) }));
+    st.dismiss_revert_error("pk", "s1");
+    assert_eq!(revert(&st), None);
+
+    st.revert_sent("pk", "s1", 7, 0);
+    st.apply_revert_ack("pk", &ack(true, None));
+    assert_eq!(revert(&st), None, "a revert that worked shows in the transcript, not here");
+
+    // One never answered gives up after the slow deadline: the agent may
+    // restart its session to cut the conversation.
+    st.revert_sent("pk", "s1", 7, 100);
+    assert!(!st.expire_unanswered(100 + SETTINGS_ANSWER_TIMEOUT_MS));
+    assert!(revert(&st).is_some_and(|r| r.busy));
+    assert!(st.expire_unanswered(100 + SLOW_SETTINGS_ANSWER_TIMEOUT_MS));
+    assert_eq!(revert(&st), Some(SessionRevert { seq: 7, busy: false, error: Some(NO_ANSWER.into()) }));
 }

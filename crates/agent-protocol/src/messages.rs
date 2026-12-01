@@ -479,6 +479,20 @@ pub enum BridgeMessage {
     Prompt { session_id: String, text: String },
     /// Stop the running turn. Reply: `ack`.
     Interrupt { session_id: String },
+    /// Take the session back to before one of its prompts (agents with
+    /// `supports.revert`), only while its turn is idle: restore the files
+    /// the agent's edits changed since then (with `supports.revertShell`,
+    /// what shell commands changed too) and continue the conversation from
+    /// the message before the prompt. The prompt is named as a fork's is
+    /// (see [`ForkPoint`]), by `text` and `occurrence` among identical
+    /// prompts. A driver whose conversation id changes reports the new one
+    /// in `info.nativeSessionId`. Reply: `reverted`, or `error` saying why
+    /// nothing was reverted.
+    RevertSession {
+        session_id: String,
+        text: String,
+        occurrence: u32,
+    },
     /// Stop one background task of the session (agents with
     /// `supports.tasks`). Reply: `ack` once asked — the task's next
     /// `background_task` entry says it stopped — or `error`.
@@ -721,6 +735,12 @@ pub enum HostMessage {
     /// Reply to `set-providers`: the profiles left out, with the reason in
     /// words for a person; every other one is offered.
     ProvidersSet { refused: Vec<RefusedProvider> },
+    /// Reply to `revert-session`: the files the agent restored, as it names
+    /// them (empty when the reverted turns changed none).
+    Reverted {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        files: Vec<String>,
+    },
     /// A notification: an agent's catalog entry changed — it is being
     /// installed, it was installed or removed, or the install failed. It
     /// replaces the entry `initialized` reported.

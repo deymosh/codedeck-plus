@@ -353,6 +353,37 @@ async fn a_phone_drives_the_real_bridge_through_a_relay() {
                 })
                 .await;
                 assert!(history.starts_with("history: hello") && !history.contains("permission"), "the copy holds only what came before: {history}");
+
+                // --- a revert of the fork to before its "history" prompt:
+                // the bridge appends a revert entry naming it, and the fake
+                // agent's conversation no longer holds that prompt ---
+                let asked = phone_rows(&store, &machine, &fork)
+                    .await
+                    .into_iter()
+                    .find(|(_, e)| e["role"] == "user" && e["text"] == "history")
+                    .map(|(seq, _)| seq)
+                    .expect("the history prompt's entry");
+                core.dispatch(Intent::RevertSession { machine: machine.clone(), session_id: fork.clone(), seq: asked }).await;
+                let reverted = until("the revert entry on the phone", || async {
+                    let rows = phone_rows(&store, &machine, &fork).await;
+                    rows.iter().find(|(_, e)| e["entryType"] == "revert" && e["toSeq"] == asked).map(|(seq, _)| *seq)
+                })
+                .await;
+                until("the revert answered", || async {
+                    let view = core.machines_view().await;
+                    view.machines.get(&machine)?.sessions.get(&fork)?.revert.is_none().then_some(())
+                })
+                .await;
+                send(&core, &machine, &fork, "history", "in-r").await;
+                let again = until("the history after the revert", || async {
+                    let rows = phone_rows(&store, &machine, &fork).await;
+                    rows.iter()
+                        .filter_map(|(seq, e)| e["text"].as_str().filter(|t| t.starts_with("history: ")).map(|t| (*seq, t.to_string())))
+                        .find(|(seq, _)| *seq > reverted)
+                        .map(|(_, t)| t)
+                })
+                .await;
+                assert!(!again.contains("| history"), "the reverted prompt left the conversation: {again}");
                 core.dispatch(Intent::SelectSession { machine: machine.clone(), session_id: Some(session.clone()) }).await;
             }
 

@@ -205,6 +205,19 @@ pub enum UniffiIntent {
         session_id: String,
         seq: u64,
     },
+    /// Take `session_id` back to before the prompt at transcript entry `seq`,
+    /// in place (`supportsRevert`); the session's `revert` is busy until the
+    /// machine answers.
+    RevertSession {
+        machine: String,
+        session_id: String,
+        seq: u64,
+    },
+    /// Clear the reason the session's last revert failed.
+    DismissRevertError {
+        machine: String,
+        session_id: String,
+    },
     RefreshSessions {
         machine: String,
     },
@@ -659,6 +672,8 @@ impl TryFrom<UniffiIntent> for Intent {
             UniffiIntent::StopTask { machine, session_id, task_id } => Intent::StopTask { machine, session_id, task_id },
             UniffiIntent::CloseSession { machine, session_id } => Intent::CloseSession { machine, session_id },
             UniffiIntent::ForkSession { machine, session_id, seq } => Intent::ForkSession { machine, session_id, seq },
+            UniffiIntent::RevertSession { machine, session_id, seq } => Intent::RevertSession { machine, session_id, seq },
+            UniffiIntent::DismissRevertError { machine, session_id } => Intent::DismissRevertError { machine, session_id },
             UniffiIntent::RefreshSessions { machine } => Intent::RefreshSessions { machine },
             UniffiIntent::CreateSession {
                 machine,

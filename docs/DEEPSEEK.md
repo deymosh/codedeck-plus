@@ -267,6 +267,9 @@ catalog the phone reads:
   its output, not as a card.
 - **No image prompts from the phone** (the harness advertises them per model;
   CodeDeck+ sends text).
+- **No revert to a prompt**: the harness keeps no file history to restore.
+  A fork from the prompt starts over from there in a new session, with the
+  files as they are.
 
 ## Offline and container notes
 

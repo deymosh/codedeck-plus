@@ -4,10 +4,11 @@
  * resume-lost discriminator, and the canUseTool policy that gives Claude
  * Code's modes their meaning.
  */
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { ClaudeMcp } from '../mcp';
 import { ClaudeDriver, PLAN_APPROVAL_OPTIONS, PROBE_TIMEOUT_MS, unsupportedModelReason } from '../driver';
 import type {
@@ -20,10 +21,12 @@ import type {
   SdkMessage,
   SdkModelDescriptor,
   SdkPermissionResult,
+  SdkRewindResult,
   SdkSessionHandle,
   SdkSessionOptions,
   SdkStoredMessage,
 } from '../facade';
+import { rememberRevertCut, revertCut } from '../facade';
 import type { StartSession } from '../../../sdk/types';
 import { PARTIAL_INTERVAL_MS } from '../../../sdk/partial';
 import { recordingContext, type Handlers } from '../../../sdk/__tests__/context';
@@ -107,6 +110,15 @@ class ScriptedHandle implements SdkSessionHandle {
   reloads = 0;
   async reloadPlugins(): Promise<void> {
     this.reloads++;
+  }
+  /** Each rewind the driver asked for, by user message id. The dry run's
+   *  answer names the files; the real one only says it happened. */
+  readonly rewinds: string[] = [];
+  rewindDryRun: SdkRewindResult = { canRewind: true, filesChanged: ['/w/a.txt'] };
+  rewindApply: SdkRewindResult = { canRewind: true };
+  async rewindFiles(userMessageId: string, options?: { dryRun?: boolean }): Promise<SdkRewindResult> {
+    this.rewinds.push(userMessageId);
+    return options?.dryRun ? this.rewindDryRun : this.rewindApply;
   }
   async getUsageSnapshot(): Promise<unknown | null> {
     return null;
@@ -358,6 +370,183 @@ describe('Claude fork', () => {
     const ctx = fork(facade, 'beta two', 1);
     expect(await ctx.ended()).toMatchObject({ type: 'ended', error: expect.stringMatching(/no message "beta two" to fork from/) });
     expect(facade.sessions).toEqual([]);
+  });
+});
+
+describe('Claude revert', () => {
+  const user = (uuid: string, content: unknown): SdkStoredMessage => ({ type: 'user', uuid, message: { role: 'user', content }, parent_tool_use_id: null });
+  const reply = (uuid: string): SdkStoredMessage => ({ type: 'assistant', uuid, message: { role: 'assistant', content: [] }, parent_tool_use_id: null });
+  /** The CLI's config tree a revert leaves its cut marker in. */
+  let configDir: string;
+  let previousConfig: string | undefined;
+  const cutEnv = () => ({ CLAUDE_CONFIG_DIR: configDir });
+  beforeEach(async () => {
+    configDir = await mkdtemp(path.join(tmpdir(), 'claude-revert-'));
+    previousConfig = process.env.CLAUDE_CONFIG_DIR;
+    process.env.CLAUDE_CONFIG_DIR = configDir;
+    const project = path.join(configDir, 'projects', '/w'.replace(/[^a-zA-Z0-9]/g, '-'));
+    mkdirSync(project, { recursive: true });
+    writeFileSync(path.join(project, 'native-1.jsonl'), '{}\n');
+  });
+  afterEach(async () => {
+    if (previousConfig === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = previousConfig;
+    await rm(configDir, { recursive: true, force: true });
+  });
+  /** A conversation with two prompts, as the CLI stored it. */
+  const conversation = (facade: ScriptedFacade) => {
+    facade.stored.set('native-1', [user('u1', 'alpha one'), reply('a1'), user('u2', 'beta two'), reply('a2')]);
+    return facade;
+  };
+  /** A session the bridge may revert: ready, and its conversation reported
+   *  by the init that followed its first turn. */
+  async function running(facade = new ScriptedFacade()) {
+    const ctx = recordingContext({});
+    const session = new ClaudeDriver({ facade }).startSession({ sessionId: 's1', agent: 'claude-code', cwd: '/w' }, ctx);
+    await ctx.waitFor((e) => e.type === 'ready');
+    facade.last.handle.push(init());
+    await ctx.waitFor((e) => e.type === 'info' && e.nativeSessionId === 'native-1');
+    return { ctx, session, facade, handle: facade.last.handle };
+  }
+
+  it('restores the files, then cuts the conversation at the message before the prompt', async () => {
+    const facade = conversation(new ScriptedFacade());
+    const { ctx, session, handle } = await running(facade);
+    handle.rewindDryRun = { canRewind: true, filesChanged: ['/w/a.txt', '/w/b.txt'] };
+    const files = await session.revert!({ text: 'beta two', occurrence: 0 });
+    expect(files).toEqual(['/w/a.txt', '/w/b.txt']);
+    // A dry run to name the files, then the restore itself, both at the
+    // prompt's own message.
+    expect(handle.rewinds).toEqual(['u2', 'u2']);
+    // The query was replaced: a new one resumes the same conversation, cut
+    // at the message before the prompt.
+    expect(facade.sessions).toHaveLength(2);
+    expect(facade.last.opts).toMatchObject({ resume: 'native-1', resumeSessionAt: 'a1' });
+    expect(handle.ended).toBe(true);
+    // The cut is remembered until the transcript has it: a bridge restart
+    // before the next prompt must resume at the same point. `a2` is where
+    // the stored conversation ended when the revert ran.
+    expect(revertCut('native-1', '/w', cutEnv())).toEqual({ at: 'a1', last: 'a2' });
+    // The first turn's init proves the branch is on disk; the marker goes.
+    facade.last.handle.push(init());
+    await ctx.waitFor((e) => e.type === 'info' && e.nativeSessionId === 'native-1' && ctx.events.filter((x) => x.type === 'info' && x.nativeSessionId === 'native-1').length > 1);
+    expect(revertCut('native-1', '/w', cutEnv())).toBeUndefined();
+    // The same session lives on, ready for its next prompt.
+    session.prompt('next');
+    expect(facade.last.handle.pushed).toEqual(['next']);
+  });
+
+  it('ends the session when the cut query cannot start, the cut kept for its restart', async () => {
+    const facade = conversation(new ScriptedFacade());
+    const { ctx, session } = await running(facade);
+    const create = facade.createSession.bind(facade);
+    facade.createSession = () => {
+      throw new Error('spawn claude ENOENT');
+    };
+    // The files are back and the cut is remembered, so the bridge's restart
+    // of the session resumes the reverted conversation: the revert held.
+    await expect(session.revert!({ text: 'beta two', occurrence: 0 })).resolves.toEqual(['/w/a.txt']);
+    expect(ctx.events).toContainEqual(expect.objectContaining({ type: 'ended', error: expect.stringContaining('spawn claude ENOENT') }));
+    expect(revertCut('native-1', '/w', cutEnv())).toEqual({ at: 'a1', last: 'a2' });
+    facade.createSession = create;
+  });
+
+  it('at the first prompt starts a conversation of its own and reports its new id at once', async () => {
+    const facade = conversation(new ScriptedFacade());
+    const { ctx, session } = await running(facade);
+    // A cut left by an earlier revert belongs to the conversation this one
+    // abandons; it must not survive to cut the fresh one.
+    rememberRevertCut('native-1', '/w', { at: 'u1', last: 'a2' }, cutEnv());
+    await session.revert!({ text: 'alpha one', occurrence: 0 });
+    expect(revertCut('native-1', '/w', cutEnv())).toBeUndefined();
+    expect(facade.sessions).toHaveLength(2);
+    const fresh = facade.last.opts;
+    // Nothing to resume at: no conversation to continue, so no resume, and
+    // a brand-new id claimed for it.
+    expect(fresh.resume).toBeUndefined();
+    expect(fresh.resumeSessionAt).toBeUndefined();
+    expect(fresh.sessionId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    // Announced before any turn, so a bridge restart resumes it and not the
+    // conversation the revert took back.
+    expect(ctx.events).toContainEqual({ type: 'info', nativeSessionId: fresh.sessionId });
+    expect(fresh.sessionId).not.toBe('native-1');
+  });
+
+  it("rejects with the agent's reason when the conversation has no checkpoint", async () => {
+    const facade = conversation(new ScriptedFacade());
+    const { ctx, session, handle } = await running(facade);
+    handle.rewindDryRun = { canRewind: false, error: 'No file checkpoint found for this message.' };
+    await expect(session.revert!({ text: 'beta two', occurrence: 0 })).rejects.toThrow(
+      'No file checkpoint found for this message.',
+    );
+    // Nothing restarted, and the session did not end.
+    expect(facade.sessions).toHaveLength(1);
+    expect(ctx.events.filter((e) => e.type === 'ended')).toEqual([]);
+  });
+
+  it('rejects when the prompt is not in the conversation', async () => {
+    const facade = conversation(new ScriptedFacade());
+    const { session, handle } = await running(facade);
+    await expect(session.revert!({ text: 'gone', occurrence: 0 })).rejects.toThrow(/no message "gone" to go back to/);
+    expect(handle.rewinds).toEqual([]);
+    expect(facade.sessions).toHaveLength(1);
+  });
+});
+
+describe('Claude revert across a restart', () => {
+  let configDir: string;
+  let previousConfig: string | undefined;
+  const cutEnv = () => ({ CLAUDE_CONFIG_DIR: configDir });
+  beforeEach(async () => {
+    configDir = await mkdtemp(path.join(tmpdir(), 'claude-revert-resume-'));
+    previousConfig = process.env.CLAUDE_CONFIG_DIR;
+    process.env.CLAUDE_CONFIG_DIR = configDir;
+    const project = path.join(configDir, 'projects', '/w'.replace(/[^a-zA-Z0-9]/g, '-'));
+    mkdirSync(project, { recursive: true });
+    writeFileSync(path.join(project, 'native-cut.jsonl'), '{}\n');
+  });
+  afterEach(async () => {
+    if (previousConfig === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = previousConfig;
+    await rm(configDir, { recursive: true, force: true });
+  });
+  const user = (uuid: string, content: unknown): SdkStoredMessage => ({ type: 'user', uuid, message: { role: 'user', content }, parent_tool_use_id: null });
+  const reply = (uuid: string): SdkStoredMessage => ({ type: 'assistant', uuid, message: { role: 'assistant', content: [] }, parent_tool_use_id: null });
+  const resume = (facade: ScriptedFacade, messages: SdkStoredMessage[], cut?: { at: string; last: string }) => {
+    facade.stored.set('native-cut', messages);
+    if (cut) rememberRevertCut('native-cut', '/w', cut, cutEnv());
+    const ctx = recordingContext({});
+    new ClaudeDriver({ facade }).startSession(
+      { sessionId: 's2', agent: 'claude-code', cwd: '/w', resume: 'native-cut' },
+      ctx,
+    );
+    return ctx;
+  };
+
+  it('resumes at the remembered cut while the conversation still ends where the revert left it', async () => {
+    const facade = new ScriptedFacade();
+    const ctx = resume(facade, [user('u1', 'alpha one'), reply('a1')], { at: 'u1', last: 'a1' });
+    await ctx.waitFor((e) => e.type === 'ready');
+    expect(facade.last.opts.resume).toBe('native-cut');
+    expect(facade.last.opts.resumeSessionAt).toBe('u1');
+    // Its first turn's init proves the transcript now carries the cut.
+    facade.last.handle.push(init({ session_id: 'native-cut' }));
+    await ctx.waitFor((e) => e.type === 'info' && e.nativeSessionId === 'native-cut');
+    expect(revertCut('native-cut', '/w', cutEnv())).toBeUndefined();
+  });
+
+  it('ignores and drops a marker the transcript has moved past', async () => {
+    const facade = new ScriptedFacade();
+    // The conversation ends at a2, not where the revert left it (a1): a
+    // later turn has since written the branch, so the cut is in the file.
+    const ctx = resume(
+      facade,
+      [user('u1', 'alpha one'), reply('a1'), user('u2', 'beta two'), reply('a2')],
+      { at: 'u1', last: 'a1' },
+    );
+    await ctx.waitFor((e) => e.type === 'ready');
+    expect(facade.last.opts.resumeSessionAt).toBeUndefined();
+    expect(revertCut('native-cut', '/w', cutEnv())).toBeUndefined();
   });
 });
 

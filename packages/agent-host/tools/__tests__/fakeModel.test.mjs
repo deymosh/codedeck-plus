@@ -33,6 +33,22 @@ describe('/write', () => {
     );
     expect(reply).toMatchObject({ kind: 'tool', name: 'write', args: { path: 'src/a.ts', content: 'const x = 1;\nexport {};' } });
   });
+
+  it('names the path the way the offered writer declares it', () => {
+    const ask = (tool, shape) =>
+      planReply(
+        {
+          stream: true,
+          tools: [shape === 'openai' ? { type: 'function', function: tool } : tool],
+          messages: [{ role: 'user', content: shape === 'openai' ? '/write /w/a.txt hi' : [{ type: 'text', text: '/write /w/a.txt hi' }] }],
+        },
+        shape,
+      ).args;
+    const schema = (key) => ({ type: 'object', properties: { [key]: { type: 'string' }, content: { type: 'string' } } });
+    expect(ask({ name: 'Write', input_schema: schema('file_path') }, 'anthropic')).toEqual({ file_path: '/w/a.txt', content: 'hi' });
+    expect(ask({ name: 'write', parameters: schema('filePath') }, 'openai')).toEqual({ filePath: '/w/a.txt', content: 'hi' });
+    expect(ask({ name: 'write_file', parameters: schema('file_path') }, 'openai')).toEqual({ file_path: '/w/a.txt', content: 'hi' });
+  });
 });
 
 describe('a required key', () => {

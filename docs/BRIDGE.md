@@ -278,7 +278,7 @@ for a browser: open `https://<address>:7447/` (the bridge logs it at start,
 sessions as the phone does — the list, a transcript with live text, input,
 a file attached to a message, a message queued behind the running turn,
 permission, question and plan cards, Stop,
-the mode, a new session, a fork from a prompt — and
+the mode, a new session, a fork from a prompt, a revert to one — and
 sees the bridge, its agents, usage, the signed-in browsers, the paired phones
 and the settings. The browser gets the same self-signed certificate as the
 phone, so it shows a certificate warning: the phone shows the fingerprint to

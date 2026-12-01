@@ -152,6 +152,13 @@ main.wide { max-width: 1400px; }
 .fork { background: none; border: 0; padding: 2px 4px; color: var(--dim); font: inherit; font-size: 12px; cursor: pointer; opacity: 0; }
 .user-turn:hover .fork, .fork:focus-visible { opacity: 1; }
 .fork:hover { color: var(--text); }
+.turn-actions { display: flex; gap: 4px; }
+.reverted { color: var(--dim); }
+.reverted > summary { cursor: pointer; text-align: center; font-size: 12px; padding: 4px 0; list-style: none; }
+.reverted > summary::before, .reverted > summary::after { content: "────"; margin: 0 8px; color: var(--line); }
+.reverted[open] { border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+.reverted-rows { display: flex; flex-direction: column; gap: 10px; padding-top: 6px; opacity: 0.5; }
+.reverted-files { font-family: ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace; font-size: 12px; }
 @media (hover: none), (max-width: 600px) { .fork { opacity: 1; } }
 .msg code, .block code { font-family: ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace; font-size: 13px; background: var(--raised); border-radius: 5px; padding: 1px 5px; }
 .code-block { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; overflow-x: auto; margin: 0 0 8px; }

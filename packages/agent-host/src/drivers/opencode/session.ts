@@ -7,13 +7,13 @@
  */
 import * as path from 'node:path';
 import type { OpenCodeClient, PermissionAsked, PermissionRule, SessionInfo, V2Event } from '@opencode/client';
-import { findForkPrompt, forkPointMissing } from '../../sdk/fork';
+import { findForkPrompt, forkPointMissing, revertPointMissing } from '../../sdk/fork';
 import { parseSlashCommand } from '../../sdk/commands';
 import type { DriverSession, SessionContext, SessionMcpState } from '../../sdk/driver';
 import { PartialCoalescer } from '../../sdk/partial';
 import { PERMISSION_ALLOW, PERMISSION_ALLOW_ALWAYS, PERMISSION_DENY, toolLocations, unknownToolReporter } from '../../sdk/tools';
 import { newTranslateContext, type TranslateContext } from '../../sdk/transcript';
-import type { ForkPoint, Persona, SessionOption, SlashCommand, StartSession, Subagent, TaskStatus, UsageData } from '../../sdk/types';
+import type { ForkPoint, Persona, RevertPoint, SessionOption, SlashCommand, StartSession, Subagent, TaskStatus, UsageData } from '../../sdk/types';
 import { opencodeEventToEntries, QUESTION_TOOL, SHELL_TOOL, toolCallDiffs, toolResultText, type OpenCodeEvent } from './adapter';
 import {
   contextTokens,
@@ -1269,6 +1269,54 @@ export class OpenCodeSession implements DriverSession {
       }
       throw new Error(`OpenCode could not stop the task: ${formatOpenCodeError(err)}`);
     }
+  }
+
+  /**
+   * Take the session back to before `point`'s prompt: restore the files
+   * changed since then and cut the conversation so the next prompt continues
+   * from the message before it.
+   *
+   * OpenCode keeps a whole-tree snapshot per step, so a shell command's
+   * writes are restored as much as an edit tool's. `session.revert.stage`
+   * restores the snapshot at the prompt's own message and answers the files
+   * it restored, relative to the repository root; the messages stay listed
+   * until `commit` (which OpenCode would also do by itself on the next
+   * prompt) makes the cut final. The snapshots are git-based: in a
+   * directory that is not a git repository stage answers no snapshot and
+   * restores nothing, which is refused rather than half-done.
+   */
+  async revert(point: RevertPoint): Promise<string[]> {
+    const { client, session } = await this.ready;
+    const prompts = await userMessages(client, session.id).catch((err: unknown) => {
+      throw new Error(`OpenCode could not read its conversation to revert it: ${formatOpenCodeError(err)}`);
+    });
+    // A `/undo` the user has not committed leaves its prompts listed, with
+    // `session.revert` naming the cut: they are not the conversation any
+    // more, so they do not count among identical ones.
+    const current = await client.session.get({ sessionID: session.id }).catch((err: unknown) => {
+      throw new Error(`OpenCode could not read the session to revert it: ${formatOpenCodeError(err)}`);
+    });
+    const undone = current.revert?.messageID;
+    const live = undone ? prompts.slice(0, Math.max(0, prompts.findIndex((m) => m.id === undone))) : prompts;
+    const at = findForkPrompt(live, (m) => m.text, point);
+    if (at < 0) throw new Error(revertPointMissing(point));
+    const staged = await client.session.revert.stage({ sessionID: session.id, messageID: live[at]!.id, files: true }).catch((err: unknown) => {
+      throw new Error(`OpenCode could not revert the session: ${formatOpenCodeError(err)}`);
+    });
+    if (!staged.snapshot) {
+      // Nothing to restore from: OpenCode keeps its snapshots in git, and
+      // this session's directory is not a repository. Undo the cut, so the
+      // session is left as it was.
+      await client.session.revert.clear({ sessionID: session.id }).catch(() => {});
+      throw new Error("OpenCode keeps the file snapshots a revert restores in a git repository, and this session's directory is not one — nothing was reverted.");
+    }
+    try {
+      await client.session.revert.commit({ sessionID: session.id });
+    } catch (err) {
+      await client.session.revert.clear({ sessionID: session.id }).catch(() => {});
+      throw new Error(`OpenCode could not finish the revert: ${formatOpenCodeError(err)}`);
+    }
+    return (staged.files ?? []).map((file) => file.file);
   }
 
   /** What the session has cost so far, as OpenCode prices its models (no

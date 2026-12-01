@@ -239,6 +239,9 @@ change load it.
   Rust (above). Another language's checks can come from a Pi package.
 - **Accounts need Pi's package**: with `CODEDECK_PI_PATH` naming an
   executable rather than a `cli.js`, they cannot be listed or changed.
+- **No revert to a prompt**: Pi keeps no file history to restore. A fork
+  from the prompt starts over from there in a new session, with the files
+  as they are.
 
 ## Offline and container notes
 

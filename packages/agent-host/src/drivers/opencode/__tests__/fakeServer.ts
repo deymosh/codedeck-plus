@@ -69,6 +69,20 @@
  *    session holding the messages before the user message `before`
  *    (probed on 2.4.2, 2026-11-30, with a fake-model conversation forked at
  *    its first and its third prompt, paging one message at a time).
+ *  - `session.revert.stage({sessionID, messageID, files: true})` restores
+ *    the step's whole-tree snapshot at the user message and answers
+ *    `{messageID, snapshot, files}`; `files` names what it restored,
+ *    relative to the repository root, and is empty when the reverted steps
+ *    changed none. The messages stay listed and the session's `revert`
+ *    names the cut, so `clear` brings everything back; `commit` takes the
+ *    messages from the cut out of the conversation (`message.list` no
+ *    longer answers them) and clears the session's `revert`. The snapshots
+ *    are git-based: a directory that is not a git repository answers no
+ *    `snapshot` and restores nothing, and files git ignores are not
+ *    restored. Probed on 2.4.3, 2026-12-01, with fake-model sessions: a
+ *    `write`-tool file and a `/tool` shell-written file were both restored
+ *    by one revert; the next request to the model lacked the reverted
+ *    prompts, and a session ended and resumed kept the cut.
  *
  * The fake's own state, not a mock's return value, is what its methods read
  * and write, so a test can make calls in any order and see what a server
@@ -87,6 +101,7 @@ import type {
   PluginInfo,
   ProviderInfo,
   SessionInfo,
+  SessionRevert,
 } from '@opencode/client';
 
 /** An event as the client's async iterator yields it; `type` is the switch
@@ -113,6 +128,14 @@ export interface FakeAgentRow {
 /** A plugin as 2.1.4's `plugin.list` states it: built-ins by `id`, packages
  *  by `source.target` (there is no `id`). */
 export type FakePlugin = Pick<PluginInfo, 'id' | 'source' | 'state'> & { features?: Record<string, true> };
+
+/** A user prompt as `message.list` answers it, and the files its turn wrote
+ *  (path → content), which the revert fake's snapshots are made of. */
+export interface FakeMessage {
+  id: string;
+  text: string;
+  writes?: Record<string, string>;
+}
 
 export interface FakeMcpServer {
   name: string;
@@ -181,9 +204,13 @@ export interface FakeServerOptions {
   /** The session `session.get` answers, or one `session.create` made. A
    *  resumed id the fake does not know is `SessionNotFoundError`. */
   session?: Partial<SessionInfo>;
-  /** Each session's user messages, oldest first, for `message.list` and
-   *  `session.fork`. */
-  messages?: Record<string, Array<{ id: string; text: string }>>;
+  /** Each session's user messages, oldest first, for `message.list`,
+   *  `session.fork` and the files a `session.revert` restores. */
+  messages?: Record<string, FakeMessage[]>;
+  /** Whether the session's directory is a git repository, where OpenCode
+   *  keeps the snapshots a revert restores (default true). A directory that
+   *  is not one answers no snapshot and restores nothing. */
+  gitRepo?: boolean;
   /** The version `server.info` reports. */
   version?: string;
   /** Make `server.info` fail, as a server that cannot answer. */
@@ -215,7 +242,7 @@ export interface FakeOpenCodeServer {
     providers: Map<string, ProviderInfo>;
     models: Map<string, ModelInfo>;
     createdSessions: Map<string, SessionInfo>;
-    messages: Map<string, Array<{ id: string; text: string }>>;
+    messages: Map<string, FakeMessage[]>;
     plugins: FakePlugin[];
     mcpConfig: Record<string, unknown>;
     mcp: Map<string, FakeMcpServer>;
@@ -390,6 +417,37 @@ export function fakeOpenCode(options: FakeServerOptions = {}): FakeOpenCodeServe
   const notFound = (sessionID: string) =>
     Object.assign(new Error(`Session not found: ${sessionID}`), { name: 'SessionNotFoundError' });
 
+  /** The files a session's first `count` prompts had written: the tree a
+   *  revert's snapshot restores at that boundary. */
+  const treeAfter = (sessionID: string, count: number): Map<string, string> => {
+    const tree = new Map<string, string>();
+    for (const message of (messages.get(sessionID) ?? []).slice(0, count)) {
+      for (const [file, content] of Object.entries(message.writes ?? {})) tree.set(file, content);
+    }
+    return tree;
+  };
+
+  /** What a revert to before the message at `at` restores: every path whose
+   *  content differs between the snapshot there and the tree now. */
+  const restoredFiles = (sessionID: string, at: number): NonNullable<SessionRevert['files']> => {
+    const before = treeAfter(sessionID, at);
+    const now = treeAfter(sessionID, (messages.get(sessionID) ?? []).length);
+    const files: NonNullable<SessionRevert['files']> = [];
+    for (const file of new Set([...before.keys(), ...now.keys()])) {
+      const was = before.get(file);
+      const is = now.get(file);
+      if (was === is) continue;
+      files.push({
+        file,
+        patch: '',
+        additions: is === undefined ? 0 : 1,
+        deletions: was === undefined ? 0 : 1,
+        status: is === undefined ? 'deleted' : was === undefined ? 'added' : 'modified',
+      });
+    }
+    return files;
+  };
+
   const agents = (call: number): FakeAgentRow[] =>
     typeof options.agents === 'function' ? options.agents(call) : options.agents ?? OPENCODE_AGENTS_WITH_REVIEW;
   let agentListCalls = 0;
@@ -495,7 +553,38 @@ export function fakeOpenCode(options: FakeServerOptions = {}): FakeOpenCodeServe
       command: vi.fn(async () => undefined),
       compact: vi.fn(async () => ({})),
       diff: vi.fn(async () => []),
-      revert: { stage: vi.fn(async () => ({})), clear: vi.fn(async () => undefined), commit: vi.fn(async () => undefined) },
+      // `revert.stage` marks the cut and restores the snapshot; the messages
+      // stay listed until `commit` takes them out of the conversation.
+      // Without a git repository there is no snapshot and nothing is
+      // restored.
+      revert: {
+        stage: vi.fn(async ({ sessionID, messageID }: { sessionID: string; messageID: string }) => {
+          const session = createdSessions.get(sessionID);
+          if (!session) throw notFound(sessionID);
+          const held = messages.get(sessionID) ?? [];
+          const at = held.findIndex((m) => m.id === messageID);
+          if (at < 0) throw Object.assign(new Error(`Message not found: ${messageID}`), { name: 'MessageNotFoundError' });
+          const staged: SessionRevert = {
+            messageID,
+            ...(options.gitRepo === false ? {} : { snapshot: `snap_${at}` }),
+            files: options.gitRepo === false ? [] : restoredFiles(sessionID, at),
+          };
+          createdSessions.set(sessionID, { ...session, revert: staged });
+          return staged;
+        }),
+        clear: vi.fn(async ({ sessionID }: { sessionID: string }) => {
+          const session = createdSessions.get(sessionID);
+          if (session) createdSessions.set(sessionID, { ...session, revert: undefined });
+        }),
+        commit: vi.fn(async ({ sessionID }: { sessionID: string }) => {
+          const session = createdSessions.get(sessionID);
+          if (!session?.revert) return;
+          const held = messages.get(sessionID) ?? [];
+          const at = held.findIndex((m) => m.id === session.revert!.messageID);
+          if (at >= 0) messages.set(sessionID, held.slice(0, at));
+          createdSessions.set(sessionID, { ...session, revert: undefined });
+        }),
+      },
       form: { reply: vi.fn(async () => undefined), cancel: vi.fn(async () => undefined) },
     },
     shell: {

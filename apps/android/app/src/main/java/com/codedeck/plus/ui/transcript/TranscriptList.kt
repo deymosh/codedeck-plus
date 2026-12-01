@@ -43,6 +43,7 @@ import com.codedeck.plus.ui.transcript.rows.activityOf
 import com.codedeck.plus.ui.transcript.rows.DiffRow
 import com.codedeck.plus.ui.transcript.rows.ErrorRow
 import com.codedeck.plus.ui.transcript.rows.NoticeRow
+import com.codedeck.plus.ui.transcript.rows.RevertedRow
 import com.codedeck.plus.ui.transcript.rows.OutboxRow
 import com.codedeck.plus.ui.transcript.rows.PermissionCard
 import com.codedeck.plus.ui.transcript.rows.PlanApprovalCard
@@ -110,11 +111,13 @@ fun TranscriptList(
     dockedCard: String? = null,
     /** Forking the session from its prompts sheet; null offers no fork. */
     fork: PromptFork? = null,
+    /** Reverting the session from its prompts sheet; null offers none. */
+    revert: PromptRevert? = null,
 ) = key(sessionId) {
     val typed = if (arrivingReplies != null) rememberTypedReplies(arrivingReplies()) else liveReplies
     TranscriptListContent(
         displayEntries, typed, outboxItems, machine, sessionId, syncState, contiguous,
-        respondedCards, planApprovalChoices, running, activity, canStopTasks, dispatch, modifier, turnStartedAt, dockedCard, fork,
+        respondedCards, planApprovalChoices, running, activity, canStopTasks, dispatch, modifier, turnStartedAt, dockedCard, fork, revert,
     )
 }
 
@@ -161,6 +164,7 @@ private fun TranscriptListContent(
     turnStartedAt: Long? = null,
     dockedCard: String? = null,
     fork: PromptFork? = null,
+    revert: PromptRevert? = null,
 ) {
     var expandedGroups by remember(sessionId) { mutableStateOf(setOf<Long>()) }
     // The tool group whose sheet is open, by seq: the sheet reads the group
@@ -284,14 +288,11 @@ private fun TranscriptListContent(
                         machine = machine,
                         sessionId = sessionId,
                         live = running,
-                        onOpenGroup = { openGroup = OpenGroup(entry.seq) },
-                        expanded = expandedGroups.contains(entry.seq),
-                        onToggle = {
-                            expandedGroups = if (expandedGroups.contains(entry.seq)) {
-                                expandedGroups - entry.seq
-                            } else {
-                                expandedGroups + entry.seq
-                            }
+                        onOpenGroup = { seq -> openGroup = OpenGroup(seq) },
+                        expandedOf = { row -> expandKey(row) in expandedGroups },
+                        onToggle = { row ->
+                            val k = expandKey(row)
+                            expandedGroups = if (k in expandedGroups) expandedGroups - k else expandedGroups + k
                         },
                         respondedCards = respondedCards,
                         planChoices = planApprovalChoices,
@@ -317,7 +318,7 @@ private fun TranscriptListContent(
                 }
             }
             openGroup?.let { open ->
-                (displayEntries.firstOrNull { it.seq == open.seq } as? DisplayEntry.ToolGroup)?.let { group ->
+                (displayEntries.findRow(open.seq) as? DisplayEntry.ToolGroup)?.let { group ->
                     ToolGroupSheet(
                         group,
                         live = running,
@@ -389,6 +390,12 @@ private fun TranscriptListContent(
                             f.onFork(prompt)
                         }
                     },
+                    revert = revert?.let { r ->
+                        PromptRevert(r.busy, r.revertsShell) { prompt ->
+                            promptsOpen = null
+                            r.onRevert(prompt)
+                        }
+                    },
                 )
             }
         }
@@ -418,6 +425,12 @@ internal sealed interface ListRow {
     }
 }
 
+/** What keeps a row open across recompositions: its seq, but a revert's own
+ *  entry for a fold, whose first seq is its first prompt's (and, nested,
+ *  maybe its outer fold's too). */
+internal fun expandKey(entry: DisplayEntry): Long =
+    if (entry is DisplayEntry.Reverted) -entry.revertSeq else entry.seq
+
 internal fun listRowsOf(entries: List<DisplayEntry>): List<ListRow> = buildList {
     for (entry in entries) {
         val blocks = when (entry) {
@@ -446,9 +459,11 @@ private fun TranscriptRow(
     machine: String,
     sessionId: String,
     live: Boolean,
-    onOpenGroup: () -> Unit,
-    expanded: Boolean,
-    onToggle: () -> Unit,
+    /** Opens the tool group keyed by the seq given. */
+    onOpenGroup: (Long) -> Unit,
+    /** Whether a row (this one, or one folded in it) is open. */
+    expandedOf: (DisplayEntry) -> Boolean,
+    onToggle: (DisplayEntry) -> Unit,
     respondedCards: Set<String>,
     planChoices: Map<String, String>,
     actions: (UniffiIntent) -> Unit,
@@ -457,12 +472,31 @@ private fun TranscriptRow(
     when (item) {
         is DisplayEntry.UserMessage -> UserMessageRow(item.text)
         is DisplayEntry.AgentMessage -> AgentTextRow(item.text, item.isPlan)
-        is DisplayEntry.ToolGroup -> ToolGroupRow(item, live, onOpenGroup)
-        is DisplayEntry.Diff -> DiffRow(item.path, item.lines, item.truncated, expanded, onToggle)
+        is DisplayEntry.ToolGroup -> ToolGroupRow(item, live) { onOpenGroup(item.seq) }
+        is DisplayEntry.Diff -> DiffRow(item.path, item.lines, item.truncated, expandedOf(item)) { onToggle(item) }
         is DisplayEntry.Error -> ErrorRow(item.text)
         is DisplayEntry.Status -> StatusRow(item.text)
         is DisplayEntry.Notice -> NoticeRow(item.notice, item.text)
         is DisplayEntry.Task -> TaskRow(item)
+        // What a revert took back is history: nothing in it runs or waits on
+        // the user any more, and its diffs stay folded.
+        is DisplayEntry.Reverted -> RevertedRow(item, expandedOf(item), { onToggle(item) }) {
+            for (inner in item.rows) {
+                TranscriptRow(
+                    item = inner,
+                    machine = machine,
+                    sessionId = sessionId,
+                    live = false,
+                    onOpenGroup = onOpenGroup,
+                    expandedOf = expandedOf,
+                    onToggle = onToggle,
+                    respondedCards = respondedCards,
+                    planChoices = planChoices,
+                    actions = actions,
+                    dockedCard = null,
+                )
+            }
+        }
         is DisplayEntry.PlanApproval -> PlanApprovalCard(
             item = item,
             machine = machine,

@@ -33,6 +33,7 @@ fn type_name(msg: &PhoneToBridge) -> &'static str {
         PhoneToBridge::SyncAck(_) => "sync-ack",
         PhoneToBridge::CreateSession(_) => "create-session",
         PhoneToBridge::ForkSession(_) => "fork-session",
+        PhoneToBridge::RevertSession(_) => "revert-session",
         PhoneToBridge::RefreshSessions(_) => "refresh-sessions",
         PhoneToBridge::CloseSession(_) => "close-session",
         PhoneToBridge::Interrupt(_) => "interrupt",
@@ -169,6 +170,7 @@ impl Engine {
             PhoneToBridge::SyncAck(m) => self.sync.ack(&mut self.out, &m.sync_id, &m.ranges),
             PhoneToBridge::CreateSession(m) => self.on_create_session(m),
             PhoneToBridge::ForkSession(m) => self.on_fork_session(m),
+            PhoneToBridge::RevertSession(m) => self.on_revert_session(m, phone),
             // Only the asking client: the others' lists did not go stale.
             PhoneToBridge::RefreshSessions(_) => {
                 if let Some(client) = self.requester.clone() {
