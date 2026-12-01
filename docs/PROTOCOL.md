@@ -158,6 +158,21 @@ shared by every bridge that runs it.
   at the first prompt needs nothing of the agent — the new session starts
   fresh — so every agent can; any later prompt needs `supports.fork`. The
   client puts the prompt back in the new session's composer.
+- **Revert:** `revert-session {sessionId, seq}` takes the session back, in
+  place, to before the prompt at transcript entry `seq`: the agent restores
+  the files its edits changed since then and continues its conversation
+  from the message before the prompt (`supports.revert`; with
+  `supports.revertShell` what shell commands changed is restored too,
+  otherwise a client says before the user confirms that it is not). The
+  transcript stays append-only, so range sync never forgets a seq: once
+  the agent answered, the bridge appends a `revert {toSeq, files}` entry,
+  and a client folds the entries from `toSeq` up to it into one row (a
+  later revert reaching further back folds an earlier one). The asking
+  client gets `revert-ack {sessionId, seq, success, error?}`. The bridge
+  refuses while the turn runs or a card waits, for an entry that is not
+  the user's message or that a revert already took back, and for an agent
+  without `supports.revert`; input is refused while the agent reverts.
+  The client puts the prompt back in the composer.
 - **Close:** `close-session {sessionId}` → `close-session-ack {sessionId,
   success}` (false: no such session). It stops the agent, deletes the
   agent's own conversation and the transcript, and leaves a tombstone so a
@@ -221,6 +236,7 @@ tagged by `entryType`:
 | `resolved` | a card was answered or cancelled: `requestId`, `summary` |
 | `notice` | `session_restart`, `session_died`, `session_failed`, `auth_error` |
 | `status`, `error`, `turn_complete` | one-line status, an error, the end of a turn |
+| `revert` | the session was reverted to before the prompt at `toSeq`: the entries from there up to this one are no longer the conversation; `files[]` the agent restored |
 
 Clients branch on `entryType` and `kind`, never on tool names.
 
@@ -999,6 +1015,7 @@ The bridge's ids are `b1, b2, …`; the host's are `h1, h2, …`.
 | `prompt {sessionId, text}` | `ack` |
 | `interrupt {sessionId}` | `ack` |
 | `stop-task {sessionId, taskId}` | `ack` once asked (the task's next `background_task` entry says it stopped), or `error` |
+| `revert-session {sessionId, text, occurrence}` | `reverted {files?}` once the agent restored the files its edits changed since the prompt (named as a fork's, `src/sdk/fork.ts`) and cut its conversation before it, or `error` when nothing was reverted. Only while the turn is idle (agents with `supports.revert`); a new conversation id comes back in `info.nativeSessionId` |
 | `set-option {sessionId, option, value}` | `ack` when applied, else `error` |
 | `list-models {agent}` | `models {models, defaultModel?}` |
 | `get-usage {sessionId}` | `usage {usage?}`: plan limits, the session's cost, and `context?` — what fills its window (`usedTokens`, `windowTokens`, `categories[{name, tokens, kind: used\|free\|buffer\|deferred}]`, `groups[{name, tokens, items[{name, tokens}]}]`) when the agent can say |
@@ -1090,7 +1107,10 @@ restart.
    copy a conversation up to a message sets `supports.fork` and starts a
    session with `StartSession.fork` on such a copy, finding the prompt with
    `findForkPrompt` (`src/sdk/fork.ts`); each driver's own notes say how its
-   agent copies one.
+   agent copies one. One that can take a conversation back in place, with
+   the files its edits changed, sets `supports.revert` (and
+   `supports.revertShell` when shell commands' changes come back too) and
+   implements `DriverSession.revert`.
 3. Export a `DriverModule` (`src/sdk/module.ts`) from the folder's
    `module.ts`: the agent's id, how its driver is built from the
    environment, and its runtime (what the machine already has, and how to

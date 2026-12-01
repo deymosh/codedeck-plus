@@ -158,6 +158,16 @@ survives a restart of the server. The machine's page on the phone lists them
 under OpenCode → Saved permissions, by project, and removes them (OpenCode then
 asks again).
 
+## Reverting to a prompt
+
+A revert from the phone uses OpenCode's own: it restores the snapshot
+OpenCode took of the whole tree at that prompt — what shell commands wrote
+comes back too — and cuts the conversation there for good. OpenCode keeps
+those snapshots with git, so a revert needs the session's directory to be
+in a git repository (a subdirectory of one will do; files git ignores are
+not in a snapshot). Elsewhere it is refused and the session is left as it
+was.
+
 ## What this does not do
 
 - No connection method that reads the machine's own setup (Amazon Bedrock's

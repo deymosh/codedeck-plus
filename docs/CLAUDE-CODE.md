@@ -83,6 +83,19 @@ so no context breakdown either.
   `/context` data), the session's cost, and the plan's 5-hour and weekly
   limits with when they reset.
 
+## Reverting to a prompt
+
+A revert from the phone restores what Claude Code's own file edits changed
+since the prompt, from the checkpoints it keeps, and resumes the
+conversation from the message before it. What a shell command changed is not
+restored, and the phone says so before the revert. Checkpoints are kept for
+sessions CodeDeck+ starts or resumes, so a conversation from before they
+were on cannot be reverted (Claude Code says so). Until the next prompt the
+cut is also remembered beside the conversation's transcript
+(`<id>.codedeck-revert`), so a bridge restarted in between does not bring
+the reverted turns back. A revert to the first prompt starts the
+conversation over under a new id.
+
 ## Plugins and MCP servers
 
 Both are managed from the machine's page and are Claude Code's own: plugins

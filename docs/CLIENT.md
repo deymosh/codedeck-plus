@@ -308,6 +308,22 @@ directory. The sheet is the one place for it, since a long press on a
 message selects its text. The page offers the same under each prompt
 ("Fork from here", `app.js`).
 
+**Revert to a prompt.** Beside the fork, a prompt carries a revert action
+where the agent can revert (`supportsRevert`): `revert-session` takes the
+session back, in place, to before that prompt — the agent restores the
+files its edits changed since and cuts its conversation there. It asks
+first; where the agent restores only its own edits (no
+`supportsRevertShell`) the confirmation says changes made by shell
+commands stay. The prompt comes back to the composer at once, "Reverting…"
+stands above it until `revert-ack`, and a refusal says why there until
+dismissed (`ui/session/RevertStatus.kt`). What a revert took back is one
+quiet row, "Reverted 2 prompts · 3 files restored", that unfolds on its
+rows, dimmed (`DisplayEntry::Reverted`, built by client-core from the
+`revert` entry, `ui/transcript/rows/RevertedRow.kt`); its prompts leave the
+sheet. None is offered while the turn runs or a revert is on its way. The
+page offers "Revert to here" under each prompt and folds the same way
+(`revert.js`).
+
 While a session waits on the user, the **approval dock** takes the
 composer's place (`ui/session/ApprovalDock.kt`): the card it waits on, with
 what it is about and every choice, while the card in the transcript shows

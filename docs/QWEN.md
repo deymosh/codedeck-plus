@@ -99,6 +99,14 @@ message — and so does Stop. A shell that ends after its session was closed
 starts no turn (no request is made): Qwen Code keeps the result for the
 conversation's next message while its process runs.
 
+## Reverting to a prompt
+
+A revert from the phone uses Qwen Code's own rewind: the prompt and every
+turn after it leave the conversation, and the files Qwen Code's edit tools
+changed since are restored — those a later turn created are removed. What a
+shell command changed is not restored, and the phone says so before the
+revert. A turn Qwen Code compacted cannot be rewound to.
+
 ## What this does not have
 
 - **No subscription usage** to ask for (the context meter still works).
