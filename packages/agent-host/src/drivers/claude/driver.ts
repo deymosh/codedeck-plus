@@ -10,6 +10,7 @@
  * Claude Code's modes get their meaning — which calls run unasked, which
  * need the user, and how plan approval switches the mode.
  */
+import { randomUUID } from 'node:crypto';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import type { Driver, DriverSession, McpManager, PluginManager, SessionContext, SessionMcpState } from '../../sdk/driver';
@@ -31,6 +32,7 @@ import type {
   OptionChoice,
   OutputEntry,
   ProviderBinding,
+  RevertPoint,
   SessionOption,
   SlashCommand,
   StartSession,
@@ -42,7 +44,10 @@ import { ANTHROPIC_API_KEY_CREDENTIAL, buildClaudeEnv } from './env';
 import { CLAUDE_STYLE } from './style';
 import {
   DEFAULT_MODEL,
+  forgetRevertCut,
   modelSupports1mContext,
+  rememberRevertCut,
+  revertCut,
   type ModelDiscoveryOptions,
   type SdkAssistantMessage,
   type SdkAuthStatusMessage,
@@ -58,7 +63,7 @@ import {
   type SdkStoredMessage,
   type SdkSystemMessage,
 } from './facade';
-import { findForkPrompt, forkPointMissing } from '../../sdk/fork';
+import { findForkPrompt, forkPointMissing, revertPointMissing } from '../../sdk/fork';
 import { ClaudeMcp } from './mcp';
 import { ClaudePlugins, execCli, hookPluginOf, type CliRunner, type LoadedPlugin } from './plugins';
 import { contextBreakdown } from './context';
@@ -202,6 +207,25 @@ export class ClaudeSession implements DriverSession {
   private readonly reportUnknownTool: (toolName: string) => void;
   /** The conversation the query continues; a fork's copy once it is made. */
   private resumeTarget: string | null;
+  /** The conversation's id as the CLI has it: `params.resume`, a fork's
+   *  copy, or the `init` the first turn reported. A revert reads the stored
+   *  transcript by it. */
+  private conversation: string | null;
+  /** With `resumeTarget`: resume only up to this chain entry (a revert's
+   *  cut at the message before the prompt). */
+  private resumeAt: string | null = null;
+  /** At the first prompt there is no message to resume at: a revert there
+   *  starts a conversation of its own, with this new id (reported at once,
+   *  so a bridge restart does not resume the old, reverted one). */
+  private freshConversation: string | null = null;
+  /** A revert is shutting the old query down to start the next one; its
+   *  stream ending is the intent, not the session ending. */
+  private replacing = false;
+  /** This resume applied a revert's remembered cut; its first `init`
+   *  proves the transcript has the branch, so the marker can go. */
+  private cutPending = false;
+  /** The `claude` executable this session spawned (resolved once). */
+  private resolvedClaudePath: string | undefined;
   /** Every credential value this session was handed. The SDK's errors carry
    *  the CLI's stderr tail, which can quote the environment it ran in, so
    *  these are removed from anything the session logs or reports. */
@@ -263,6 +287,7 @@ export class ClaudeSession implements DriverSession {
     private readonly options: ClaudeDriverOptions,
   ) {
     this.resumeTarget = params.resume ?? null;
+    this.conversation = params.resume ?? null;
     this.secrets = sessionSecrets(params);
     this.reportUnknownTool = unknownToolReporter((message) => this.ctx.log(message));
     this.translate = newTranslateContext(this.reportUnknownTool);
@@ -292,6 +317,18 @@ export class ClaudeSession implements DriverSession {
       })().catch((err: unknown) => this.finish(err instanceof Error ? err.message : String(err)));
       return;
     }
+    if (this.params.resume && revertCut(this.params.resume, this.params.cwd)) {
+      // A resume with a revert's cut to honour (see pendingRevertCut) waits
+      // for one transcript read; every other resume spawns at once.
+      const resume = this.params.resume;
+      void (async () => {
+        this.resumeAt = await this.pendingRevertCut(resume);
+        this.cutPending = this.resumeAt !== null;
+        const resolved = await claudePath;
+        if (!this.ended) this.spawn(env, resolved);
+      })().catch((err: unknown) => this.finish(err instanceof Error ? err.message : String(err)));
+      return;
+    }
     if (typeof claudePath === 'object') {
       claudePath.then(
         (resolved) => {
@@ -301,6 +338,32 @@ export class ClaudeSession implements DriverSession {
       );
     } else {
       this.spawn(env, claudePath);
+    }
+  }
+
+  /**
+   * Where a resume of `conversation` must stop, when a revert left a cut
+   * the transcript has not absorbed yet: the CLI only writes a truncating
+   * resume's branch on the next turn, so a bridge restarted before then
+   * would otherwise load the reverted turns. The marker applies only while
+   * the conversation still ends where the revert left it; once a later
+   * turn is written it is stale and the transcript itself carries the cut.
+   */
+  private async pendingRevertCut(conversation: string): Promise<string | null> {
+    const cut = revertCut(conversation, this.params.cwd);
+    if (!cut) return null;
+    try {
+      const messages = await this.options.facade.sessionMessages(conversation, this.params.cwd);
+      const last = messages[messages.length - 1]?.uuid;
+      if (last === cut.last) return cut.at;
+      // A later turn is in the transcript: its branch already carries the
+      // cut, so the marker has done its job.
+      forgetRevertCut(conversation, this.params.cwd);
+      return null;
+    } catch {
+      // The transcript could not be read; resuming plainly is better than
+      // guessing at a cut.
+      return null;
     }
   }
 
@@ -321,9 +384,10 @@ export class ClaudeSession implements DriverSession {
     return copy;
   }
 
-  private spawn(env: ReturnType<typeof buildClaudeEnv>, claudePath: string | undefined): void {
+  private spawn(env: ReturnType<typeof buildClaudeEnv>, claudePath: string | undefined, replacing = false): void {
+    this.resolvedClaudePath = claudePath;
     const opts: SdkSessionOptions = {
-      sessionId: this.params.sessionId,
+      sessionId: this.freshConversation ?? this.params.sessionId,
       cwd: this.params.cwd,
       permissionMode: this.mode,
       canUseTool: this.canUseTool,
@@ -332,14 +396,25 @@ export class ClaudeSession implements DriverSession {
       // A provider-bound session must never fall back to an Anthropic model,
       // and never answers the machine-wide model list.
       ...(this.params.provider ? { providerId: this.params.provider.id, fallbackModel: null } : {}),
-      ...(this.resumeTarget ? { resume: this.resumeTarget } : {}),
+      ...(this.resumeTarget
+        ? { resume: this.resumeTarget, ...(this.resumeAt ? { resumeSessionAt: this.resumeAt } : {}) }
+        : {}),
       ...(claudePath ? { pathToClaudeCodeExecutable: claudePath } : {}),
       ...(env ? { env } : {}),
     };
     const handle = this.options.facade.createSession(opts);
     this.handle = handle;
+    // Messages seen on this spawn, for the resume-lost discriminator.
+    this.messages = 0;
+    this.conversation = this.resumeTarget ?? this.freshConversation ?? this.conversation;
     for (const text of this.queuedInput.splice(0)) handle.pushInput(text);
-    if (this.resumeTarget) {
+    if (replacing) {
+      // A revert keeps the session ready across its restart. A conversation
+      // started fresh (a revert at the first prompt) has its id announced
+      // now, before any turn, so a bridge restart resumes the new one rather
+      // than the conversation the revert took back.
+      if (this.freshConversation) this.ctx.emit({ type: 'info', nativeSessionId: this.freshConversation });
+    } else if (this.resumeTarget) {
       // A resumed query accepts input right away; its init follows the
       // first turn.
       this.markReady();
@@ -348,6 +423,11 @@ export class ClaudeSession implements DriverSession {
       // idle session is confirmed by a control-channel round trip instead.
       this.probe(handle);
     }
+    // A cut this spawn applied is only in this process until the next turn
+    // writes its branch; the first init clears the marker then.
+    this.cutPending = this.resumeAt !== null;
+    this.resumeAt = null;
+    this.freshConversation = null;
     this.consuming = this.consume(handle).catch((err) => this.finish(`SDK stream consumer failed: ${err}`));
   }
 
@@ -394,12 +474,15 @@ export class ClaudeSession implements DriverSession {
   private async consume(handle: SdkSessionHandle): Promise<void> {
     try {
       for await (const msg of handle.messages()) {
-        if (this.ended) return;
+        // A query a revert has replaced is told to stop; its stream ending
+        // (or erroring) is that intent, and its late messages are not the
+        // session's any more.
+        if (this.ended || this.replacing || this.handle !== handle) return;
         this.messages++;
         await this.handleMessage(msg);
       }
     } catch (err) {
-      if (this.ended) return;
+      if (this.ended || this.replacing || this.handle !== handle) return;
       if (!this.ready) {
         this.finish(`SDK stream error before the session was confirmed: ${err}`);
         return;
@@ -407,7 +490,7 @@ export class ClaudeSession implements DriverSession {
       this.finish(String(err), this.isResumeLost(err));
       return;
     }
-    if (this.ended) return;
+    if (this.ended || this.replacing || this.handle !== handle) return;
     this.finish(this.ready ? undefined : 'SDK stream closed before the session was confirmed');
   }
 
@@ -468,6 +551,15 @@ export class ClaudeSession implements DriverSession {
       const initModel = typeof init.model === 'string' ? withoutContextMarker(init.model) : '';
       const modelChanged = initModel !== '' && modelKey(initModel) !== modelKey(this.model ?? '');
       if (modelChanged) this.model = initModel;
+      // The id the CLI actually uses for this conversation — the id a revert
+      // reads its stored transcript by and cuts it with.
+      if (typeof init.session_id === 'string' && init.session_id !== '') this.conversation = init.session_id;
+      // The first turn after a cut has appended its message on the kept
+      // branch, so the transcript now carries the cut by itself.
+      if (this.cutPending && this.conversation) {
+        this.cutPending = false;
+        forgetRevertCut(this.conversation, this.params.cwd);
+      }
       this.ctx.emit({
         type: 'info',
         nativeSessionId: init.session_id,
@@ -753,6 +845,94 @@ export class ClaudeSession implements DriverSession {
     await this.handle.stopTask(taskId);
   }
 
+  /**
+   * Take the session back to before `point`'s prompt.
+   *
+   * Claude Code's file checkpoints restore what its Edit/Write calls
+   * changed — not what a shell command did (`revertShell` is false) — and a
+   * query resumed up to the message before the prompt drops that prompt and
+   * everything after it. The cut persists: a later plain resume of the same
+   * conversation starts at the kept message, so a bridge restart does not
+   * bring the reverted turns back. At the first prompt there is no message
+   * before it, so the conversation starts over under a new id, reported at
+   * once as `info.nativeSessionId`. Called only while the turn is idle.
+   */
+  async revert(point: RevertPoint): Promise<string[]> {
+    if (this.ended) throw new Error('The session is not running.');
+    if (this.replacing) throw new Error('The session is already reverting.');
+    const handle = this.handle;
+    const conversation = this.conversation;
+    if (!handle || !conversation) throw new Error('This session has no conversation to revert yet.');
+    const messages = await this.options.facade.sessionMessages(conversation, this.params.cwd);
+    const at = findForkPrompt(messages, promptText, point);
+    if (at < 0) throw new Error(revertPointMissing(point));
+    const prompt = messages[at]!;
+    let restored: string[];
+    try {
+      // The dry run names the files the restore touches, and a conversation
+      // stored without file checkpoints answers `canRewind: false` here.
+      const preview = await handle.rewindFiles(prompt.uuid, { dryRun: true });
+      if (!preview.canRewind) throw new Error(preview.error ?? 'Claude Code kept no file checkpoint for that prompt.');
+      restored = preview.filesChanged ?? [];
+      const rewound = await handle.rewindFiles(prompt.uuid);
+      if (!rewound.canRewind) throw new Error(rewound.error ?? 'Claude Code could not restore the files for that prompt.');
+    } catch (err) {
+      // The SDK's error can quote the CLI's stderr, which may carry the
+      // environment; the reason travels to the phone, so redact it.
+      throw new Error(redactSecrets(err instanceof Error ? err.message : String(err), this.secrets));
+    }
+    this.replacing = true;
+    try {
+      // Cut the conversation at the message before the prompt. At the first
+      // prompt there is none: start a conversation of its own under a new id.
+      const before = at > 0 ? messages[at - 1]!.uuid : null;
+      this.resumeTarget = before ? conversation : null;
+      this.resumeAt = before;
+      this.freshConversation = before ? null : randomUUID();
+      if (before) {
+        // The CLI writes the truncating resume's branch on the next turn;
+        // until then a restart would resume the reverted turns. The marker
+        // is what a restart reads (see pendingRevertCut).
+        const last = messages[messages.length - 1]!.uuid;
+        if (!rememberRevertCut(conversation, this.params.cwd, { at: before, last })) {
+          this.ctx.log(
+            `[claude] could not remember the revert cut for ${conversation}; a restart before the next prompt would resume the reverted turns`,
+          );
+        }
+      } else {
+        // The conversation is abandoned for a fresh one below.
+        forgetRevertCut(conversation, this.params.cwd);
+      }
+      await handle.end();
+      // The old CLI may still be writing the transcript; wait for it to go
+      // (bounded, as a wedged CLI must not hold the reply).
+      const running = this.consuming;
+      if (running) {
+        let timer: NodeJS.Timeout | undefined;
+        const timeout = new Promise<void>((resolve) => (timer = setTimeout(resolve, CLI_EXIT_WAIT_MS)));
+        await Promise.race([running, timeout]);
+        clearTimeout(timer);
+      }
+      // The session may have been ended while the old query shut down.
+      if (!this.ended) {
+        try {
+          this.spawn(buildClaudeEnv(this.params), this.resolvedClaudePath, true);
+        } catch (err) {
+          // The old query is gone and no new one runs: end the session, so
+          // the bridge starts it again. A cut at a message holds across that
+          // (the marker above); a fresh start does not, as the new id was
+          // never announced — that revert did not happen.
+          const why = redactSecrets(err instanceof Error ? err.message : String(err), this.secrets);
+          this.finish(`The session could not continue after the revert: ${why}`);
+          if (!before) throw new Error(`Could not revert: ${why}`);
+        }
+      }
+    } finally {
+      this.replacing = false;
+    }
+    return restored;
+  }
+
   /** Before the query is spawned (the binary still installing), a change is
    *  kept and applied at the spawn. */
   async setOption(option: SessionOption, value: string): Promise<void> {
@@ -927,6 +1107,11 @@ export class ClaudeDriver implements Driver {
         steer: true,
         // `forkSession` copies a stored conversation up to a message.
         fork: true,
+        // File checkpoints plus a resume cut at the message before the
+        // prompt. They cover the agent's own file edits only; a shell
+        // command's changes are not tracked.
+        revert: true,
+        revertShell: false,
         commands: true,
         plugins: this.plugins !== undefined,
         mcp: this.mcp !== undefined,
@@ -1003,8 +1188,9 @@ export class ClaudeDriver implements Driver {
     return listModels(ANTHROPIC_API, baseUrl, token, this.options.providerHttp.get);
   }
 
-  deleteConversation(conversationId: string, cwd: string): Promise<void> {
-    return this.options.facade.deleteSession(conversationId, cwd);
+  async deleteConversation(conversationId: string, cwd: string): Promise<void> {
+    await this.options.facade.deleteSession(conversationId, cwd);
+    forgetRevertCut(conversationId, cwd);
   }
 }
 

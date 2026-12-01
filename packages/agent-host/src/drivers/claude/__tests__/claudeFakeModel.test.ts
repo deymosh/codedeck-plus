@@ -22,7 +22,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -153,7 +153,12 @@ live('Claude Code against the fake model', () => {
    *  session reported by the time the turn is over. */
   async function turn(ctx: ReturnType<typeof recordingContext>, text: string) {
     await ctx.waitFor((e) => e.type === 'ready', TURN_MS);
-    const idle = ctx.waitFor((e) => e.type === 'turn' && e.state === 'idle', TURN_MS);
+    // The idle of the turn THIS prompt starts, not an earlier turn's: a
+    // predicate that only matches a past event would fire before the prompt
+    // ran.
+    const idles = () => ctx.events.filter((e) => e.type === 'turn' && e.state === 'idle').length;
+    const before = idles();
+    const idle = ctx.waitFor(() => idles() > before, TURN_MS);
     session!.prompt(text);
     await idle;
   }
@@ -219,6 +224,36 @@ live('Claude Code against the fake model', () => {
       );
     },
     TURN_MS,
+  );
+
+  it(
+    'takes a prompt back: restores the file its turn changed, and carries on',
+    async () => {
+      // The auto-approve mode: a revert restores what the agent's own edits
+      // changed, so those edits must actually run.
+      const ctx = start({}, { mode: 'default' });
+      const a = path.join(cwd, 'a.txt');
+      const b = path.join(cwd, 'b.txt');
+      await turn(ctx, `/write ${a} one`);
+      await turn(ctx, `/write ${a} two`);
+      await turn(ctx, `/write ${b} new`);
+      expect(await readFile(a, 'utf8')).toBe('two');
+
+      // Revert to before the second write: a.txt goes back to "one" and the
+      // file the later turn created is gone.
+      const restored = await session!.revert!({ text: `/write ${a} two`, occurrence: 0 });
+      expect(restored.map((file) => path.basename(file)).sort()).toEqual(['a.txt', 'b.txt']);
+      expect(await readFile(a, 'utf8')).toBe('one');
+      await expect(readFile(b, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+
+      // The session continues on the cut conversation: the next prompt is
+      // answered (a session left without a running query would end instead).
+      await turn(ctx, 'after the revert');
+      expect(ctx.entries()).toContainEqual(
+        expect.objectContaining({ entryType: 'text', text: 'echo: after the revert' }),
+      );
+    },
+    TURN_MS * 3,
   );
 
   it(

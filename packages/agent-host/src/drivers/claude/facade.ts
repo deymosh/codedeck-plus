@@ -25,6 +25,7 @@ import type {
   CanUseTool,
   Options,
   Query,
+  RewindFilesResult as SdkRewindResult,
   SDKUserMessage,
   SessionMessage,
 } from '@anthropic-ai/claude-agent-sdk';
@@ -61,6 +62,7 @@ export type {
   PermissionResult as SdkPermissionResult,
   PermissionUpdate as SdkPermissionUpdate,
   CanUseTool as SdkCanUseTool,
+  RewindFilesResult as SdkRewindResult,
 } from '@anthropic-ai/claude-agent-sdk';
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 
@@ -92,6 +94,15 @@ export interface SdkSessionOptions {
   effortLevel?: EffortLevel;
   /** SDK session id to resume instead of creating a fresh session. */
   resume?: string;
+  /**
+   * With `resume`: only resume messages up to and including this chain
+   * entry's `uuid` (`SDKAssistantMessage.uuid` or any later entry's). A
+   * revert uses it to cut the conversation at the message before a prompt.
+   * The cut is written into the transcript with the next turn, so a later
+   * plain resume of the same id does not bring the dropped turns back; the
+   * driver remembers the cut for a resume in between (see RevertCut).
+   */
+  resumeSessionAt?: string;
   canUseTool: CanUseTool;
   /** Explicit path to the `claude` executable (see resolveClaudeExecutable). */
   pathToClaudeCodeExecutable?: string;
@@ -208,6 +219,15 @@ export interface SdkSessionHandle {
   mcpServerStatus(): Promise<SdkMcpServerStatus[] | null>;
   /** `query.toggleMcpServer()`. Rejects with the CLI's reason. */
   toggleMcpServer(name: string, enabled: boolean): Promise<void>;
+  /**
+   * `query.rewindFiles()`: restore the files the session's edits changed
+   * since the user message `userMessageId`. A dry run answers which files
+   * would change without touching them. Checkpoints exist only for a
+   * conversation written with `enableFileCheckpointing` (every query here
+   * enables it); one written without answers `canRewind: false` with the
+   * reason, and a real rewind throws it.
+   */
+  rewindFiles(userMessageId: string, options?: { dryRun?: boolean }): Promise<SdkRewindResult>;
   /** Feature-detected experimental `/usage` snapshot (rate-limit windows).
    *  Raw SDK shape — normalization is the caller's job. Null when unsupported. */
   getUsageSnapshot(): Promise<unknown | null>;
@@ -574,6 +594,98 @@ export function sdkConversationExists(
 }
 
 /**
+ * A revert's cut, remembered beside the conversation.
+ *
+ * A `resumeSessionAt` resume drops the turns after the message it names for
+ * THIS process, but the CLI only writes the new branch into the transcript
+ * when the next turn appends a message. A bridge restarted between a revert
+ * and the next prompt would therefore resume the old chain, reverted turns
+ * included. So the cut point is kept in a small sibling of `<id>.jsonl`,
+ * read when the conversation is resumed, and removed once the first turn
+ * after it has written the branch (its `init` proves the transcript now
+ * carries it). The file holds one message uuid, never anything secret.
+ */
+const REVERT_MARKER = '.codedeck-revert';
+
+/** The sibling of a conversation's `<id>.jsonl` called `suffix`: in the
+ *  project directory that holds the transcript, else the first candidate. */
+function conversationSibling(
+  sessionId: string,
+  cwd: string,
+  suffix: string,
+  env: Record<string, string | undefined> = process.env,
+): string | null {
+  const dirs = claudeProjectDirs(cwd, env);
+  const holding = dirs.find((dir) => fs.existsSync(path.join(dir, `${sessionId}.jsonl`)));
+  const dir = holding ?? dirs[0];
+  return dir ? path.join(dir, `${sessionId}${suffix}`) : null;
+}
+
+/** A cut a revert left for the next resume: stop at message `at` while the
+ *  conversation still ends at `last` (the message it ended on when the
+ *  revert ran). Once a later turn is written the transcript ends elsewhere
+ *  and the cut is in it, so the marker no longer applies. */
+export interface RevertCut {
+  at: string;
+  last: string;
+}
+
+/** The cut a revert left beside this conversation, if any. */
+export function revertCut(
+  sessionId: string,
+  cwd: string,
+  env: Record<string, string | undefined> = process.env,
+): RevertCut | undefined {
+  const file = conversationSibling(sessionId, cwd, REVERT_MARKER, env);
+  if (!file) return undefined;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as { at?: unknown; last?: unknown };
+    return typeof parsed.at === 'string' && parsed.at !== '' && typeof parsed.last === 'string'
+      ? { at: parsed.at, last: parsed.last }
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Remember that a resume of `sessionId` must stop at message `at` until
+ *  the transcript has absorbed the cut. False when it could not be
+ *  written (the revert still holds in this process, but not across a
+ *  restart — the caller logs it). */
+export function rememberRevertCut(
+  sessionId: string,
+  cwd: string,
+  cut: RevertCut,
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  const file = conversationSibling(sessionId, cwd, REVERT_MARKER, env);
+  if (!file) return false;
+  try {
+    fs.writeFileSync(file, JSON.stringify(cut));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Remove the marker: the cut is in the transcript now, or the conversation
+ *  is gone. Failure is harmless — a marker whose `last` no longer matches
+ *  the transcript's end is ignored. */
+export function forgetRevertCut(
+  sessionId: string,
+  cwd: string,
+  env: Record<string, string | undefined> = process.env,
+): void {
+  const file = conversationSibling(sessionId, cwd, REVERT_MARKER, env);
+  if (!file) return;
+  try {
+    fs.rmSync(file, { force: true });
+  } catch {
+    // See above.
+  }
+}
+
+/**
  * Gateway model discovery mode — operator opt-in, off by default (the phone
  * still gets a model list either way; this only changes WHERE it comes from).
  *
@@ -741,11 +853,17 @@ export function buildQueryOptions(
   // for the 1M window as one that named Sonnet explicitly.
   const sentModel = requestedModel === undefined ? undefined : modelToSend(requestedModel);
   return {
-    ...(opts.resume ? { resume: opts.resume } : claimOwnId ? { sessionId: opts.sessionId } : {}),
+    ...(opts.resume
+      ? { resume: opts.resume, ...(opts.resumeSessionAt ? { resumeSessionAt: opts.resumeSessionAt } : {}) }
+      : claimOwnId ? { sessionId: opts.sessionId } : {}),
     cwd: opts.cwd,
     permissionMode: toClaudePermissionMode(opts.permissionMode),
     abortController,
     canUseTool: opts.canUseTool,
+    // The file checkpoints a revert restores from. Every query turns it on,
+    // resumes included: a conversation resumed without it could never take
+    // a prompt back.
+    enableFileCheckpointing: true,
     // `local` is the project's `settings.local.json`, which the driver also
     // counts as a hook source: leaving it out would run a phone session with
     // different settings from the user's own terminal in the same project.
@@ -948,6 +1066,12 @@ class RealSdkSessionHandle implements SdkSessionHandle {
     const fn = (this.q as Partial<Pick<Query, 'toggleMcpServer'>>).toggleMcpServer;
     if (typeof fn !== 'function') throw new Error('This Claude Code cannot switch MCP servers in a session.');
     await fn.call(this.q, name, enabled);
+  }
+
+  async rewindFiles(userMessageId: string, options?: { dryRun?: boolean }): Promise<SdkRewindResult> {
+    const fn = (this.q as Partial<Pick<Query, 'rewindFiles'>>).rewindFiles;
+    if (typeof fn !== 'function') throw new Error('This Claude Code cannot restore files to an earlier prompt.');
+    return fn.call(this.q, userMessageId, options);
   }
 
   async getUsageSnapshot(): Promise<unknown | null> {

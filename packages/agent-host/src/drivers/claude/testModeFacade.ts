@@ -15,6 +15,7 @@ import type {
   SdkFacade,
   SdkMessage,
   SdkModelDescriptor,
+  SdkRewindResult,
   SdkSessionHandle,
   SdkSessionOptions,
 } from './facade';
@@ -191,6 +192,9 @@ class TestModeSession implements SdkSessionHandle {
     return [];
   }
   async toggleMcpServer(): Promise<void> {}
+  async rewindFiles(): Promise<SdkRewindResult> {
+    throw new Error('test mode keeps no file checkpoints to restore');
+  }
   async supportedCommands(): Promise<SdkSlashCommand[] | null> {
     return [{ name: 'compact', description: 'Free up context by summarizing the conversation so far' }];
   }
