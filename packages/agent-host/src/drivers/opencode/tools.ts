@@ -14,7 +14,7 @@
  * flattened name, which is why none of them is listed here: a version that
  * starts emitting one is a new name, and the unknown-name log says so.
  *
- * The names are the ones the 2.4.2 sources register (`editor.add({name, …})`
+ * The names are the ones the 2.4.3 sources register (`editor.add({name, …})`
  * in `packages/core/src/tool/plugin/*.ts`, and the `execute` tool out of
  * `packages/core/src/codemode`). `__tests__/opencodeTools.test.ts` holds this
  * table against the list recorded from them.
