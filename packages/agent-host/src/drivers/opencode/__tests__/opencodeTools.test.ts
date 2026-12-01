@@ -59,10 +59,13 @@ describe('opencodeTool', () => {
 
 /**
  * The tools a session can call by name, recorded from the sources of the
- * version the lockfile pins (2.4.2), with the arguments each one requires:
+ * version the lockfile pins (2.4.3), with the arguments each one requires:
  * `export const name` and `export const Input` in
- * `packages/core/src/tool/plugin/*.ts` at tag v2.4.2, plus the `execute`
- * tool out of `packages/codemode`.
+ * `packages/core/src/tool/plugin/*.ts` at tag v2.4.3, plus the `execute`
+ * tool out of `packages/codemode`. The structured-output tool of
+ * `codemode-agents.ts` is left out: it sits behind the experimental
+ * `codemode_agents` flag and is offered only to the child sessions a Code
+ * Mode script starts, never to the session this driver runs.
  *
  * Every tool there is `codemode: false`, which is what puts it on the
  * provider's own tool list; everything else is reached from inside `execute`
