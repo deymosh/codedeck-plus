@@ -1185,12 +1185,24 @@ export class RealSdkFacade implements SdkFacade {
     return firstSupportedModels([...this.handles].filter((h) => !h.customProvider));
   }
 
+  // The CLI names a conversation's project folder after the directory
+  // exactly as it was spawned in, while the SDK's `dir` lookups resolve the
+  // path first: a directory with another spelling (a Windows 8.3 short name,
+  // `C:\Users\RUNNER~1`) is then looked for in a folder that does not
+  // exist. Without `dir` the SDK searches every project, which finds it —
+  // a conversation id is a UUID, so the search cannot find another one.
+
   async sessionMessages(sessionId: string, cwd: string): Promise<SdkStoredMessage[]> {
-    return getSessionMessages(sessionId, { dir: cwd });
+    const found = await getSessionMessages(sessionId, { dir: cwd });
+    return found.length > 0 ? found : getSessionMessages(sessionId);
   }
 
   async forkSession(sessionId: string, cwd: string, upTo: string): Promise<string> {
-    return (await forkSession(sessionId, { dir: cwd, upToMessageId: upTo })).sessionId;
+    try {
+      return (await forkSession(sessionId, { dir: cwd, upToMessageId: upTo })).sessionId;
+    } catch {
+      return (await forkSession(sessionId, { upToMessageId: upTo })).sessionId;
+    }
   }
 
   async deleteSession(sessionId: string, cwd: string): Promise<void> {
@@ -1201,7 +1213,10 @@ export class RealSdkFacade implements SdkFacade {
       // that never had a turn does not have: only a transcript still there
       // is a failure.
       const left = claudeProjectDirs(cwd).some((dir) => fs.existsSync(path.join(dir, `${sessionId}.jsonl`)));
-      if (left) throw err;
+      if (!left) return;
+      await deleteSession(sessionId).catch(() => {
+        throw err;
+      });
     }
   }
 }
