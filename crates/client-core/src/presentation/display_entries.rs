@@ -786,7 +786,7 @@ pub fn build_display_entries(source: &[SeqEntry]) -> Vec<DisplayEntry> {
                 }
             }
             // Filtered above; listed so a new entry kind is a compile error here.
-            EntryBody::Resolved { .. } | EntryBody::TurnComplete {} => {}
+            EntryBody::Resolved { .. } | EntryBody::TurnComplete {} | EntryBody::Revert { .. } => {}
         }
     }
 

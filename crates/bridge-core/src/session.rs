@@ -94,6 +94,9 @@ pub(crate) struct Runner {
     /// The conversation a `fork-session` starts on, until the agent has
     /// reported the copy it made: a host restart before that forks again.
     pub fork: Option<agent_protocol::ForkPoint>,
+    /// A `revert-session` is with the agent: input is refused until it
+    /// answers.
+    pub reverting: bool,
 }
 
 impl Runner {
@@ -117,6 +120,7 @@ impl Runner {
             parts: BTreeMap::new(),
             pending_persona: None,
             fork: None,
+            reverting: false,
         }
     }
 

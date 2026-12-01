@@ -101,7 +101,8 @@ impl HostMessage {
             | Self::AccountSignIn { .. }
             | Self::CredentialChecked { .. }
             | Self::ProviderModels { .. }
-            | Self::ProvidersSet { .. } => true,
+            | Self::ProvidersSet { .. }
+            | Self::Reverted { .. } => true,
             Self::SessionEvent { .. }
             | Self::AgentChanged { .. }
             | Self::AccountSignInEnded { .. }

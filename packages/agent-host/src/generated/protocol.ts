@@ -461,6 +461,17 @@ export type AgentSupports = {
 	 */
 	fork?: boolean,
 	/**
+	 *  `revert-session` takes a session back to before one of its prompts:
+	 *  the files the agent's edits changed since, and the conversation.
+	 */
+	revert?: boolean,
+	/**
+	 *  A revert also undoes what shell commands changed (the agent restores
+	 *  a snapshot of the whole tree); without it only the agent's own file
+	 *  edits are restored, which a client says before the user confirms.
+	 */
+	revertShell?: boolean,
+	/**
 	 *  `commands-request` returns the slash commands a session of this agent
 	 *  understands.
 	 */
@@ -569,6 +580,22 @@ export type BridgeMessage_Deserialize =
 /**  Stop the running turn. Reply: `ack`. */
 { kind: "interrupt"; payload: {
 	sessionId: string,
+} } | 
+/**
+ *  Take the session back to before one of its prompts (agents with
+ *  `supports.revert`), only while its turn is idle: restore the files
+ *  the agent's edits changed since then (with `supports.revertShell`,
+ *  what shell commands changed too) and continue the conversation from
+ *  the message before the prompt. The prompt is named as a fork's is
+ *  (see [`ForkPoint`]), by `text` and `occurrence` among identical
+ *  prompts. A driver whose conversation id changes reports the new one
+ *  in `info.nativeSessionId`. Reply: `reverted`, or `error` saying why
+ *  nothing was reverted.
+ */
+{ kind: "revert-session"; payload: {
+	sessionId: string,
+	text: string,
+	occurrence: number,
 } } | 
 /**
  *  Stop one background task of the session (agents with
@@ -795,6 +822,22 @@ export type BridgeMessage_Serialize =
 /**  Stop the running turn. Reply: `ack`. */
 { kind: "interrupt"; payload: {
 	sessionId: string,
+} } | 
+/**
+ *  Take the session back to before one of its prompts (agents with
+ *  `supports.revert`), only while its turn is idle: restore the files
+ *  the agent's edits changed since then (with `supports.revertShell`,
+ *  what shell commands changed too) and continue the conversation from
+ *  the message before the prompt. The prompt is named as a fork's is
+ *  (see [`ForkPoint`]), by `text` and `occurrence` among identical
+ *  prompts. A driver whose conversation id changes reports the new one
+ *  in `info.nativeSessionId`. Reply: `reverted`, or `error` saying why
+ *  nothing was reverted.
+ */
+{ kind: "revert-session"; payload: {
+	sessionId: string,
+	text: string,
+	occurrence: number,
 } } | 
 /**
  *  Stop one background task of the session (agents with
@@ -1109,11 +1152,11 @@ export type EntryBody = EntryBody_Serialize | EntryBody_Deserialize;
 /**  What a transcript entry is. Tagged by `entryType`. */
 export type EntryBody_Deserialize = 
 /**  Conversation text. */
-({ entryType: "text"; role: Role; text: string }) & { callId?: never; count?: never; description?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; status?: never; summary?: never; taskId?: never; title?: never; toolName?: never; truncated?: never } | 
+({ entryType: "text"; role: Role; text: string }) & { callId?: never; count?: never; description?: never; files?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; status?: never; summary?: never; taskId?: never; title?: never; toSeq?: never; toolName?: never; truncated?: never } | 
 /**  A plan the agent proposes (rendered as markdown, never collapsed). */
-({ entryType: "plan"; text: string }) & { callId?: never; count?: never; description?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; title?: never; toolName?: never; truncated?: never } | 
+({ entryType: "plan"; text: string }) & { callId?: never; count?: never; description?: never; files?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; title?: never; toSeq?: never; toolName?: never; truncated?: never } | 
 /**  Model reasoning. `redacted` = the provider withheld the content. */
-({ entryType: "thinking"; text: string; redacted?: boolean }) & { callId?: never; count?: never; description?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; title?: never; toolName?: never; truncated?: never } | ({ entryType: "tool_call"; callId: string; 
+({ entryType: "thinking"; text: string; redacted?: boolean }) & { callId?: never; count?: never; description?: never; files?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; title?: never; toSeq?: never; toolName?: never; truncated?: never } | ({ entryType: "tool_call"; callId: string; 
 /**  The agent's own tool name (display only — clients branch on `kind`). */
 toolName: string; kind: ToolKind; 
 /**  One-line human summary, e.g. `npm test` or `src/main.rs`. */
@@ -1127,9 +1170,9 @@ locations?: string[];
  *  a file change, whose `diff` entry already carries the content. The
  *  host bounds its size.
  */
-input?: string | null }) & { count?: never; description?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; isError?: never; items?: never; lines?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; text?: never; truncated?: never } | ({ entryType: "tool_result"; callId: string; text: string; isError?: boolean }) & { count?: never; description?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; title?: never; toolName?: never; truncated?: never } | 
+input?: string | null }) & { count?: never; description?: never; files?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; isError?: never; items?: never; lines?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; text?: never; toSeq?: never; truncated?: never } | ({ entryType: "tool_result"; callId: string; text: string; isError?: boolean }) & { count?: never; description?: never; files?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; title?: never; toSeq?: never; toolName?: never; truncated?: never } | 
 /**  A file change, as add/del/context lines. */
-({ entryType: "diff"; path: string; lines: DiffLine[]; truncated?: boolean; callId?: string | null }) & { count?: never; description?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; locations?: never; multiSelect?: never; options?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; text?: never; title?: never; toolName?: never } | 
+({ entryType: "diff"; path: string; lines: DiffLine[]; truncated?: boolean; callId?: string | null }) & { count?: never; description?: never; files?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; locations?: never; multiSelect?: never; options?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; text?: never; title?: never; toSeq?: never; toolName?: never } | 
 /**
  *  The agent is waiting for the user to allow or deny a tool call.
  *  Answered with `permission-response` using one of `options`.
@@ -1149,12 +1192,12 @@ hook?: string | null;
  *  The plugin that hook comes from, when it is known to be one
  *  plugin's: the name the user installed it under.
  */
-hookPlugin?: string | null }) & { callId?: never; count?: never; header?: never; index?: never; input?: never; isError?: never; items?: never; lines?: never; multiSelect?: never; path?: never; question?: never; redacted?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; text?: never; truncated?: never } | 
+hookPlugin?: string | null }) & { callId?: never; count?: never; files?: never; header?: never; index?: never; input?: never; isError?: never; items?: never; lines?: never; multiSelect?: never; path?: never; question?: never; redacted?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; text?: never; toSeq?: never; truncated?: never } | 
 /**
  *  One question of a (possibly multi-question) ask, all sharing
  *  `request_id`. Answered with `question-response`.
  */
-({ entryType: "question"; requestId: string; index: number; count: number; header?: string | null; question: string; options?: QuestionOption_Deserialize[]; multiSelect?: boolean }) & { callId?: never; description?: never; hook?: never; hookPlugin?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; path?: never; reason?: never; redacted?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; text?: never; title?: never; toolName?: never; truncated?: never } | 
+({ entryType: "question"; requestId: string; index: number; count: number; header?: string | null; question: string; options?: QuestionOption_Deserialize[]; multiSelect?: boolean }) & { callId?: never; description?: never; files?: never; hook?: never; hookPlugin?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; path?: never; reason?: never; redacted?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; text?: never; title?: never; toSeq?: never; toolName?: never; truncated?: never } | 
 /**
  *  The agent finished planning and asks how to proceed. Answered with
  *  `plan-response` using one of `options`.
@@ -1165,16 +1208,23 @@ hookPlugin?: string | null }) & { callId?: never; count?: never; header?: never;
  *  one does: a `plan-response` choosing it may carry the user's
  *  `feedback`, which the agent revises the plan with.
  */
-revise?: string | null }) & { callId?: never; count?: never; description?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; path?: never; question?: never; reason?: never; redacted?: never; role?: never; status?: never; summary?: never; taskId?: never; text?: never; title?: never; toolName?: never; truncated?: never } | 
+revise?: string | null }) & { callId?: never; count?: never; description?: never; files?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; path?: never; question?: never; reason?: never; redacted?: never; role?: never; status?: never; summary?: never; taskId?: never; text?: never; title?: never; toSeq?: never; toolName?: never; truncated?: never } | 
 /**
  *  A permission request, question or plan approval was answered (or
  *  cancelled); `summary` is a short human description of the outcome.
  */
-({ entryType: "resolved"; requestId: string; summary: string }) & { callId?: never; count?: never; description?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; revise?: never; role?: never; status?: never; taskId?: never; text?: never; title?: never; toolName?: never; truncated?: never } | ({ entryType: "notice"; kind: NoticeKind; text: string }) & { callId?: never; count?: never; description?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; title?: never; toolName?: never; truncated?: never } | 
+({ entryType: "resolved"; requestId: string; summary: string }) & { callId?: never; count?: never; description?: never; files?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; revise?: never; role?: never; status?: never; taskId?: never; text?: never; title?: never; toSeq?: never; toolName?: never; truncated?: never } | ({ entryType: "notice"; kind: NoticeKind; text: string }) & { callId?: never; count?: never; description?: never; files?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; title?: never; toSeq?: never; toolName?: never; truncated?: never } | 
 /**  A one-line status message from the bridge or agent. */
-({ entryType: "status"; text: string }) & { callId?: never; count?: never; description?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; title?: never; toolName?: never; truncated?: never } | ({ entryType: "error"; text: string }) & { callId?: never; count?: never; description?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; title?: never; toolName?: never; truncated?: never } | 
+({ entryType: "status"; text: string }) & { callId?: never; count?: never; description?: never; files?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; title?: never; toSeq?: never; toolName?: never; truncated?: never } | ({ entryType: "error"; text: string }) & { callId?: never; count?: never; description?: never; files?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; title?: never; toSeq?: never; toolName?: never; truncated?: never } | 
 /**  The agent's turn ended; it is waiting for input. */
-({ entryType: "turn_complete" }) & { callId?: never; count?: never; description?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; text?: never; title?: never; toolName?: never; truncated?: never } | 
+({ entryType: "turn_complete" }) & { callId?: never; count?: never; description?: never; files?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; text?: never; title?: never; toSeq?: never; toolName?: never; truncated?: never } | 
+/**
+ *  The session was taken back to before the prompt at `to_seq`
+ *  (`revert-session`): the entries from `to_seq` up to this one are no
+ *  longer the conversation, and a client folds them into one row.
+ *  `files` are the files the agent restored, as it names them.
+ */
+({ entryType: "revert"; toSeq: number; files?: string[] }) & { callId?: never; count?: never; description?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; text?: never; title?: never; toolName?: never; truncated?: never } | 
 /**
  *  Work the agent left running in the background (a command, a
  *  sub-agent) changed state. One entry per change, all sharing
@@ -1186,21 +1236,21 @@ title: string; status: TaskStatus;
 /**  The tool call that started it, when one did. */
 callId?: string | null; 
 /**  How it went, once it ended, in the agent's words. */
-summary?: string | null }) & { count?: never; description?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; text?: never; toolName?: never; truncated?: never } | 
+summary?: string | null }) & { count?: never; description?: never; files?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; text?: never; toSeq?: never; toolName?: never; truncated?: never } | 
 /**
  *  The agent's checklist for the work at hand, whole each time it
  *  changes. `call_id` is the tool call that wrote it, when one did.
  */
-({ entryType: "todos"; items: TodoItem_Deserialize[]; callId?: string | null }) & { count?: never; description?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; text?: never; title?: never; toolName?: never; truncated?: never };
+({ entryType: "todos"; items: TodoItem_Deserialize[]; callId?: string | null }) & { count?: never; description?: never; files?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; text?: never; title?: never; toSeq?: never; toolName?: never; truncated?: never };
 
 /**  What a transcript entry is. Tagged by `entryType`. */
 export type EntryBody_Serialize = 
 /**  Conversation text. */
-({ entryType: "text"; role: Role; text: string }) & { callId?: never; count?: never; description?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; status?: never; summary?: never; taskId?: never; title?: never; toolName?: never; truncated?: never } | 
+({ entryType: "text"; role: Role; text: string }) & { callId?: never; count?: never; description?: never; files?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; status?: never; summary?: never; taskId?: never; title?: never; toSeq?: never; toolName?: never; truncated?: never } | 
 /**  A plan the agent proposes (rendered as markdown, never collapsed). */
-({ entryType: "plan"; text: string }) & { callId?: never; count?: never; description?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; title?: never; toolName?: never; truncated?: never } | 
+({ entryType: "plan"; text: string }) & { callId?: never; count?: never; description?: never; files?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; title?: never; toSeq?: never; toolName?: never; truncated?: never } | 
 /**  Model reasoning. `redacted` = the provider withheld the content. */
-({ entryType: "thinking"; text: string; redacted?: boolean }) & { callId?: never; count?: never; description?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; title?: never; toolName?: never; truncated?: never } | ({ entryType: "tool_call"; callId: string; 
+({ entryType: "thinking"; text: string; redacted?: boolean }) & { callId?: never; count?: never; description?: never; files?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; title?: never; toSeq?: never; toolName?: never; truncated?: never } | ({ entryType: "tool_call"; callId: string; 
 /**  The agent's own tool name (display only — clients branch on `kind`). */
 toolName: string; kind: ToolKind; 
 /**  One-line human summary, e.g. `npm test` or `src/main.rs`. */
@@ -1214,9 +1264,9 @@ locations?: string[];
  *  a file change, whose `diff` entry already carries the content. The
  *  host bounds its size.
  */
-input?: string | null }) & { count?: never; description?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; isError?: never; items?: never; lines?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; text?: never; truncated?: never } | ({ entryType: "tool_result"; callId: string; text: string; isError?: boolean }) & { count?: never; description?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; title?: never; toolName?: never; truncated?: never } | 
+input?: string | null }) & { count?: never; description?: never; files?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; isError?: never; items?: never; lines?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; text?: never; toSeq?: never; truncated?: never } | ({ entryType: "tool_result"; callId: string; text: string; isError?: boolean }) & { count?: never; description?: never; files?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; title?: never; toSeq?: never; toolName?: never; truncated?: never } | 
 /**  A file change, as add/del/context lines. */
-({ entryType: "diff"; path: string; lines: DiffLine[]; truncated?: boolean; callId?: string | null }) & { count?: never; description?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; locations?: never; multiSelect?: never; options?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; text?: never; title?: never; toolName?: never } | 
+({ entryType: "diff"; path: string; lines: DiffLine[]; truncated?: boolean; callId?: string | null }) & { count?: never; description?: never; files?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; locations?: never; multiSelect?: never; options?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; text?: never; title?: never; toSeq?: never; toolName?: never } | 
 /**
  *  The agent is waiting for the user to allow or deny a tool call.
  *  Answered with `permission-response` using one of `options`.
@@ -1236,12 +1286,12 @@ hook?: string | null;
  *  The plugin that hook comes from, when it is known to be one
  *  plugin's: the name the user installed it under.
  */
-hookPlugin?: string | null }) & { callId?: never; count?: never; header?: never; index?: never; input?: never; isError?: never; items?: never; lines?: never; multiSelect?: never; path?: never; question?: never; redacted?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; text?: never; truncated?: never } | 
+hookPlugin?: string | null }) & { callId?: never; count?: never; files?: never; header?: never; index?: never; input?: never; isError?: never; items?: never; lines?: never; multiSelect?: never; path?: never; question?: never; redacted?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; text?: never; toSeq?: never; truncated?: never } | 
 /**
  *  One question of a (possibly multi-question) ask, all sharing
  *  `request_id`. Answered with `question-response`.
  */
-({ entryType: "question"; requestId: string; index: number; count: number; header?: string | null; question: string; options: QuestionOption_Serialize[]; multiSelect?: boolean }) & { callId?: never; description?: never; hook?: never; hookPlugin?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; path?: never; reason?: never; redacted?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; text?: never; title?: never; toolName?: never; truncated?: never } | 
+({ entryType: "question"; requestId: string; index: number; count: number; header?: string | null; question: string; options: QuestionOption_Serialize[]; multiSelect?: boolean }) & { callId?: never; description?: never; files?: never; hook?: never; hookPlugin?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; path?: never; reason?: never; redacted?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; text?: never; title?: never; toSeq?: never; toolName?: never; truncated?: never } | 
 /**
  *  The agent finished planning and asks how to proceed. Answered with
  *  `plan-response` using one of `options`.
@@ -1252,16 +1302,23 @@ hookPlugin?: string | null }) & { callId?: never; count?: never; header?: never;
  *  one does: a `plan-response` choosing it may carry the user's
  *  `feedback`, which the agent revises the plan with.
  */
-revise?: string | null }) & { callId?: never; count?: never; description?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; path?: never; question?: never; reason?: never; redacted?: never; role?: never; status?: never; summary?: never; taskId?: never; text?: never; title?: never; toolName?: never; truncated?: never } | 
+revise?: string | null }) & { callId?: never; count?: never; description?: never; files?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; path?: never; question?: never; reason?: never; redacted?: never; role?: never; status?: never; summary?: never; taskId?: never; text?: never; title?: never; toSeq?: never; toolName?: never; truncated?: never } | 
 /**
  *  A permission request, question or plan approval was answered (or
  *  cancelled); `summary` is a short human description of the outcome.
  */
-({ entryType: "resolved"; requestId: string; summary: string }) & { callId?: never; count?: never; description?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; revise?: never; role?: never; status?: never; taskId?: never; text?: never; title?: never; toolName?: never; truncated?: never } | ({ entryType: "notice"; kind: NoticeKind; text: string }) & { callId?: never; count?: never; description?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; title?: never; toolName?: never; truncated?: never } | 
+({ entryType: "resolved"; requestId: string; summary: string }) & { callId?: never; count?: never; description?: never; files?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; revise?: never; role?: never; status?: never; taskId?: never; text?: never; title?: never; toSeq?: never; toolName?: never; truncated?: never } | ({ entryType: "notice"; kind: NoticeKind; text: string }) & { callId?: never; count?: never; description?: never; files?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; title?: never; toSeq?: never; toolName?: never; truncated?: never } | 
 /**  A one-line status message from the bridge or agent. */
-({ entryType: "status"; text: string }) & { callId?: never; count?: never; description?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; title?: never; toolName?: never; truncated?: never } | ({ entryType: "error"; text: string }) & { callId?: never; count?: never; description?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; title?: never; toolName?: never; truncated?: never } | 
+({ entryType: "status"; text: string }) & { callId?: never; count?: never; description?: never; files?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; title?: never; toSeq?: never; toolName?: never; truncated?: never } | ({ entryType: "error"; text: string }) & { callId?: never; count?: never; description?: never; files?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; title?: never; toSeq?: never; toolName?: never; truncated?: never } | 
 /**  The agent's turn ended; it is waiting for input. */
-({ entryType: "turn_complete" }) & { callId?: never; count?: never; description?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; text?: never; title?: never; toolName?: never; truncated?: never } | 
+({ entryType: "turn_complete" }) & { callId?: never; count?: never; description?: never; files?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; text?: never; title?: never; toSeq?: never; toolName?: never; truncated?: never } | 
+/**
+ *  The session was taken back to before the prompt at `to_seq`
+ *  (`revert-session`): the entries from `to_seq` up to this one are no
+ *  longer the conversation, and a client folds them into one row.
+ *  `files` are the files the agent restored, as it names them.
+ */
+({ entryType: "revert"; toSeq: number; files?: string[] }) & { callId?: never; count?: never; description?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; text?: never; title?: never; toolName?: never; truncated?: never } | 
 /**
  *  Work the agent left running in the background (a command, a
  *  sub-agent) changed state. One entry per change, all sharing
@@ -1273,12 +1330,12 @@ title: string; status: TaskStatus;
 /**  The tool call that started it, when one did. */
 callId?: string | null; 
 /**  How it went, once it ended, in the agent's words. */
-summary?: string | null }) & { count?: never; description?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; text?: never; toolName?: never; truncated?: never } | 
+summary?: string | null }) & { count?: never; description?: never; files?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; items?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; text?: never; toSeq?: never; toolName?: never; truncated?: never } | 
 /**
  *  The agent's checklist for the work at hand, whole each time it
  *  changes. `call_id` is the tool call that wrote it, when one did.
  */
-({ entryType: "todos"; items: TodoItem_Serialize[]; callId?: string | null }) & { count?: never; description?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; text?: never; title?: never; toolName?: never; truncated?: never };
+({ entryType: "todos"; items: TodoItem_Serialize[]; callId?: string | null }) & { count?: never; description?: never; files?: never; header?: never; hook?: never; hookPlugin?: never; index?: never; input?: never; isError?: never; kind?: never; lines?: never; locations?: never; multiSelect?: never; options?: never; path?: never; question?: never; reason?: never; redacted?: never; requestId?: never; revise?: never; role?: never; status?: never; summary?: never; taskId?: never; text?: never; title?: never; toSeq?: never; toolName?: never; truncated?: never };
 
 /**
  *  A condition on an earlier answer: the field `key` answered `value` — or,
@@ -1481,6 +1538,13 @@ export type HostMessage_Deserialize =
 	refused: RefusedProvider[],
 } } | 
 /**
+ *  Reply to `revert-session`: the files the agent restored, as it names
+ *  them (empty when the reverted turns changed none).
+ */
+{ kind: "reverted"; payload: {
+	files?: string[],
+} } | 
+/**
  *  A notification: an agent's catalog entry changed — it is being
  *  installed, it was installed or removed, or the install failed. It
  *  replaces the entry `initialized` reported.
@@ -1626,6 +1690,13 @@ export type HostMessage_Serialize =
  */
 { kind: "providers-set"; payload: {
 	refused: RefusedProvider[],
+} } | 
+/**
+ *  Reply to `revert-session`: the files the agent restored, as it names
+ *  them (empty when the reverted turns changed none).
+ */
+{ kind: "reverted"; payload: {
+	files?: string[],
 } } | 
 /**
  *  A notification: an agent's catalog entry changed — it is being

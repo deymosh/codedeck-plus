@@ -378,6 +378,20 @@ pub struct AgentAckMsg {
     pub error: Option<String>,
 }
 
+/// Reply to `revert-session`, to the client that asked: `success` once the
+/// agent reverted (the session's `revert` entry follows as output), else
+/// `error` says why nothing was.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RevertAckMsg {
+    pub session_id: String,
+    #[specta(type = specta_typescript::Number)]
+    pub seq: u64,
+    pub success: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
 /// An agent's MCP servers on the bridge's machine: the reply to
 /// `mcp-request`, and sent again after every `mcp-action`. When the list
 /// could not be read, `error` says why and `servers` is empty. `toggles`
@@ -711,6 +725,7 @@ pub enum BridgeToPhone {
     Plugins(PluginsMsg),
     PluginAck(PluginAckMsg),
     AgentAck(AgentAckMsg),
+    RevertAck(RevertAckMsg),
     McpServers(McpServersMsg),
     McpAck(McpAckMsg),
     SessionMcp(SessionMcpMsg),

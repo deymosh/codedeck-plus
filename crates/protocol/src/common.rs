@@ -89,6 +89,15 @@ pub struct AgentSupports {
     /// can be forked, which needs nothing of the agent (a fresh start).
     #[serde(default)]
     pub fork: bool,
+    /// `revert-session` takes a session back to before one of its prompts:
+    /// the files the agent's edits changed since, and the conversation.
+    #[serde(default)]
+    pub revert: bool,
+    /// A revert also undoes what shell commands changed (the agent restores
+    /// a snapshot of the whole tree); without it only the agent's own file
+    /// edits are restored, which a client says before the user confirms.
+    #[serde(default)]
+    pub revert_shell: bool,
     /// `commands-request` returns the slash commands a session of this agent
     /// understands.
     #[serde(default)]
@@ -1272,6 +1281,16 @@ pub enum EntryBody {
     Error { text: String },
     /// The agent's turn ended; it is waiting for input.
     TurnComplete {},
+    /// The session was taken back to before the prompt at `to_seq`
+    /// (`revert-session`): the entries from `to_seq` up to this one are no
+    /// longer the conversation, and a client folds them into one row.
+    /// `files` are the files the agent restored, as it names them.
+    Revert {
+        #[specta(type = specta_typescript::Number)]
+        to_seq: u64,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        files: Vec<String>,
+    },
     /// Work the agent left running in the background (a command, a
     /// sub-agent) changed state. One entry per change, all sharing
     /// `task_id`; the latest says where the task stands.

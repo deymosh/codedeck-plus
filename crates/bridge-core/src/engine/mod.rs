@@ -21,6 +21,7 @@
 
 mod accounts;
 mod fork;
+mod revert;
 mod host;
 mod mcp;
 mod pairing;

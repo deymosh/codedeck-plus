@@ -111,6 +111,7 @@ fn p2b_type(m: &PhoneToBridge) -> &'static str {
         PhoneToBridge::SyncAck(_) => "sync-ack",
         PhoneToBridge::CreateSession(_) => "create-session",
         PhoneToBridge::ForkSession(_) => "fork-session",
+        PhoneToBridge::RevertSession(_) => "revert-session",
         PhoneToBridge::RefreshSessions(_) => "refresh-sessions",
         PhoneToBridge::CloseSession(_) => "close-session",
         PhoneToBridge::Interrupt(_) => "interrupt",
@@ -150,7 +151,7 @@ fn p2b_type(m: &PhoneToBridge) -> &'static str {
         PhoneToBridge::WebBrowserSignOut(_) => "web-browser-sign-out",
     }
 }
-const P2B_TYPES: usize = 47;
+const P2B_TYPES: usize = 48;
 
 /// Every bridge→phone message type, by wire name (see [`p2b_type`]).
 fn b2p_type(m: &BridgeToPhone) -> &'static str {
@@ -177,6 +178,7 @@ fn b2p_type(m: &BridgeToPhone) -> &'static str {
         BridgeToPhone::Plugins(_) => "plugins",
         BridgeToPhone::PluginAck(_) => "plugin-ack",
         BridgeToPhone::AgentAck(_) => "agent-ack",
+        BridgeToPhone::RevertAck(_) => "revert-ack",
         BridgeToPhone::McpServers(_) => "mcp-servers",
         BridgeToPhone::McpAck(_) => "mcp-ack",
         BridgeToPhone::SessionMcp(_) => "session-mcp",
@@ -196,7 +198,7 @@ fn b2p_type(m: &BridgeToPhone) -> &'static str {
         BridgeToPhone::WebBrowsers(_) => "web-browsers",
     }
 }
-const B2P_TYPES: usize = 39;
+const B2P_TYPES: usize = 40;
 
 #[test]
 fn corpus_covers_every_message_type() {
