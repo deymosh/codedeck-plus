@@ -129,10 +129,13 @@ main.wide { max-width: 1400px; }
 .session-meta { display: flex; gap: 10px; align-items: center; min-width: 0; flex-wrap: wrap; }
 .session-main { min-width: 0; }
 .session-view { display: flex; flex-direction: column; height: calc(100vh - 150px); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
-.session-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
-.session-head-main { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+/* The name and its state keep a readable width; when the tools do not fit
+   beside them (a narrow window, or the session list beside the view) they
+   wrap onto a row of their own instead of covering the state. */
+.session-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 12px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+.session-head-main { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .session-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.session-tools { display: flex; gap: 8px; align-items: center; flex-shrink: 0; }
+.session-tools { display: flex; gap: 8px; align-items: center; flex-shrink: 0; margin-left: auto; }
 .session-tools button { padding: 7px 14px; }
 .transcript { flex: 1; overflow-y: auto; padding: 18px; display: flex; flex-direction: column; }
 #entries, #live { display: flex; flex-direction: column; gap: 10px; }
@@ -225,6 +228,11 @@ button.small-btn { padding: 6px 14px; margin-top: 0; font-size: 14px; }
 @media (max-width: 600px) {
   main { padding: 16px; }
   .bar { padding: 12px 16px; }
+  /* Every page's tab fits a phone's width; a window narrower still scrolls
+     them, without a scrollbar drawn under them. */
+  .tabs { scrollbar-width: none; }
+  .tabs a { padding: 10px 10px; }
+  .session-head { padding: 12px 14px; }
   .session-view { height: calc(100vh - 120px); }
   .msg.from-user, .user-turn { max-width: 92%; }
   /* The message gets the whole width; Attach, Queue and Send go under it. */

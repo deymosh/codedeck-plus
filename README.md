@@ -35,7 +35,10 @@ your sessions, and no account or CodeDeck-run service sits in between.
 Pairing is a one-time QR scan; it survives restarts on both ends.
 
 - Several concurrent sessions, switchable from one screen
-- Plan approval, permission cards and agent questions on the phone
+- Plan approval, permission cards and agent questions on the phone, docked
+  where the composer is
+- Steer a running turn or queue the next message; fork a session from any
+  earlier prompt; each step's time and a jump list of your prompts
 - Transcripts that survive restarts and offline gaps (ranged sync)
 - Per-session mode, model and effort, plus custom AI provider profiles (any
   OpenAI- or Anthropic-compatible endpoint or gateway, its models readable
@@ -51,6 +54,8 @@ Pairing is a one-time QR scan; it survives restarts on both ends.
   ([`docs/PROTOCOL.md`](docs/PROTOCOL.md#adding-an-agent))
 - Plugins and MCP servers of each agent, managed from the phone
 - File attachments (photos or any file), and project/folder management on every paired bridge
+- A real terminal on the bridge's machine, for devices you allow, with an
+  audit log ([`docs/TERMINAL.md`](docs/TERMINAL.md))
 - NIP-42 `AUTH` relays, and Tor on both ends (see below)
 - A direct link on your LAN or VPN: the phone talks to the bridge over its
   own WebSocket, with the relays as the fallback

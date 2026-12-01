@@ -114,15 +114,29 @@ describe('the provider profile', () => {
       fds.push(fd);
       return 'sk-piped';
     };
-    expect(readProviderToken({}, read)).toBeUndefined();
+    expect(readProviderToken({}, read, { read: false })).toBeUndefined();
     expect(fds).toEqual([]);
-    expect(readProviderToken({ CODEDECK_PI_PROVIDER: FAKE_PROFILE }, read)).toBe('sk-piped');
+    expect(readProviderToken({ CODEDECK_PI_PROVIDER: FAKE_PROFILE }, read, { read: false })).toBe('sk-piped');
     expect(fds).toEqual([3]);
     const missing = (): string => {
       throw Object.assign(new Error('bad file descriptor'), { code: 'EBADF' });
     };
-    expect(readProviderToken({ CODEDECK_PI_PROVIDER: FAKE_PROFILE }, missing)).toBeUndefined();
-    expect(readProviderToken({ CODEDECK_PI_PROVIDER: FAKE_PROFILE }, () => '')).toBeUndefined();
+    expect(readProviderToken({ CODEDECK_PI_PROVIDER: FAKE_PROFILE }, missing, { read: false })).toBeUndefined();
+    expect(readProviderToken({ CODEDECK_PI_PROVIDER: FAKE_PROFILE }, () => '', { read: false })).toBeUndefined();
+  });
+
+  it('reads the pipe once per process: a reloaded extension keeps the token and never reads the descriptor again', () => {
+    const fds: number[] = [];
+    const holder = { read: false };
+    const env = { CODEDECK_PI_PROVIDER: FAKE_PROFILE };
+    expect(readProviderToken(env, (fd) => (fds.push(fd), 'sk-piped'), holder)).toBe('sk-piped');
+    // The descriptor's number may now be one of Pi's own files.
+    expect(readProviderToken(env, (fd) => (fds.push(fd), 'contents of another file'), holder)).toBe('sk-piped');
+    expect(fds).toEqual([3]);
+    // A first load that found no pipe gives none to later loads either.
+    const empty = { read: false };
+    readProviderToken(env, () => '', empty);
+    expect(readProviderToken(env, () => 'contents of another file', empty)).toBeUndefined();
   });
 
   it('takes what Pi knows of a model, through a gateway route or a vendor prefix', () => {

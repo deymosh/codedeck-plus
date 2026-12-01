@@ -18,7 +18,7 @@
  * on purpose — a slow runner must not read as a failure.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
@@ -425,6 +425,42 @@ live('Pi against the fake model', () => {
       expect(readDump('env-subagent.txt')).not.toContain(PROFILE_TOKEN);
       if (process.platform === 'linux') expect(readDump('pi-environ-subagent.txt')).not.toContain(PROFILE_TOKEN);
       expect(JSON.stringify(ctx.events)).not.toContain(PROFILE_TOKEN);
+    },
+    TURN_MS,
+  );
+
+  it(
+    "keeps the profile's token when an extension command switches Pi to a new conversation",
+    async () => {
+      // Pi starts a new conversation in the same process by building a new
+      // runtime, which loads every extension again — CodeDeck's included,
+      // long after its pipe was read and closed. A Pi package's command can
+      // ask for that (`ctx.newSession`), so one is installed the way Pi
+      // finds a user's own extensions.
+      mkdirSync(path.join(home, 'extensions'), { recursive: true });
+      writeFileSync(
+        path.join(home, 'extensions', 'fresh.js'),
+        "export default function (pi) { pi.registerCommand('fresh', { description: 'New conversation', handler: async (_args, ctx) => { await ctx.newSession(); } }); }\n",
+      );
+      const ctx = start();
+      const first = await ctx.waitFor((event) => event.type === 'info' && event.nativeSessionId !== undefined, TURN_MS);
+      await turn(ctx, '/fresh');
+      // Sent at once, while the driver still asks Pi where it is now: a
+      // prompt of its own, not steered into a run that does not exist.
+      await turn(ctx, 'still keyed');
+
+      // The bridge holds the new conversation, which a restart resumes, and
+      // the meter no longer shows the old one's.
+      const moved = ctx.events.filter((event) => event.type === 'info' && event.nativeSessionId !== undefined);
+      expect(moved).toHaveLength(2);
+      expect(moved[1]).not.toMatchObject({ nativeSessionId: first.type === 'info' ? first.nativeSessionId : '' });
+      expect(ctx.events).toContainEqual(expect.objectContaining({ type: 'info', contextPercentage: expect.any(Number) }));
+      // The model server answers only the profile's token: an echo means the
+      // request after the switch carried it.
+      expect(ctx.entries()).toContainEqual(
+        expect.objectContaining({ entryType: 'text', role: 'agent', text: expect.stringContaining('still keyed') }),
+      );
+      expect(ctx.logs.join('\n')).not.toContain('no token arrived');
     },
     TURN_MS,
   );

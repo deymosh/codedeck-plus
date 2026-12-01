@@ -11,8 +11,8 @@
  * `/proc/<pid>/environ`, even after Pi deleted the variable. A pipe is
  * inherited by nothing: Node passes a child only the stdio it is given.
  *
- * The extension reads the pipe once, as Pi loads it, and registers the token
- * as the provider's key, so it lives in Pi's memory only. The profile's
+ * The extension reads the pipe once, as Pi first loads it, and registers the
+ * token as the provider's key, so it lives in Pi's memory only. The profile's
  * models become selectable as `<provider>/<model>`.
  */
 import { closeSync, readFileSync } from 'node:fs';
@@ -26,11 +26,36 @@ export const PROVIDER_ENV = 'CODEDECK_PI_PROVIDER';
  *  pipe there. */
 export const PROVIDER_TOKEN_FD = 3;
 
+const HOLDER = Symbol.for('codedeck.pi.providerToken');
+
+/** What the first load of the extension read from the pipe, for the loads
+ *  after it. */
+export interface TokenHolder {
+  read: boolean;
+  token?: string;
+}
+
 /**
- * The profile's token, read from its pipe to the end. Only a Pi started with
- * a profile has the pipe, so nothing is read without one. A pipe that is not
- * there or cannot be read gives no token: the session then fails on its
- * first request, saying it has no key, rather than at load.
+ * The process's holder. Pi loads its extensions again, in the same process,
+ * whenever it moves to another conversation (a command's `ctx.newSession`,
+ * `switchSession` or `fork`, or a `reload`): a new module scope each time, so
+ * the holder hangs off the process's global object. Any other extension in
+ * that process could already read the key from the provider it is
+ * registered on, so this gives nothing away.
+ */
+function processHolder(): TokenHolder {
+  const store = globalThis as { [HOLDER]?: TokenHolder };
+  return (store[HOLDER] ??= { read: false });
+}
+
+/**
+ * The profile's token, read from its pipe to the end — once per process.
+ * Only a Pi started with a profile has the pipe, so nothing is read without
+ * one. A later load takes what the first one read and never touches the
+ * descriptor again: closed after that first read, its number may by then
+ * belong to a file or socket of Pi's own. A pipe that is not there or cannot
+ * be read gives no token: the session then fails on its first request,
+ * saying it has no key, rather than at load.
  */
 export function readProviderToken(
   env: Record<string, string | undefined>,
@@ -41,14 +66,19 @@ export function readProviderToken(
       closeSync(fd);
     }
   },
+  holder: TokenHolder = processHolder(),
 ): string | undefined {
   if (!env[PROVIDER_ENV]) return undefined;
-  try {
-    const token = read(PROVIDER_TOKEN_FD);
-    return token === '' ? undefined : token;
-  } catch {
-    return undefined;
+  if (!holder.read) {
+    holder.read = true;
+    try {
+      const token = read(PROVIDER_TOKEN_FD);
+      if (token !== '') holder.token = token;
+    } catch {
+      // No pipe: no token, below.
+    }
   }
+  return holder.token;
 }
 
 /**

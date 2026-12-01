@@ -68,7 +68,7 @@ event-id set alongside the cursor so the replay is a no-op.
 Nothing in the wire names a particular coding agent. The heartbeat carries
 `agents: AgentDescriptor[]` — per agent its `id`, `displayName`, `modes[]`,
 `efforts[]`, `defaultMode`, `defaultEffort`, `defaultPersona`, `supports {models, usage,
-providers, providerModels, interrupt, commands, plugins, mcp, tasks,
+providers, providerModels, interrupt, steer, fork, commands, plugins, mcp, tasks,
 permissionRules, accounts, personas}`, `credentials[]` status,
 `install` (below), `styleHash` (see [Agent styles](#agent-styles)) and
 `version`, the agent's own release once a ready one has said it (shown where
@@ -158,6 +158,15 @@ shared by every bridge that runs it.
   at the first prompt needs nothing of the agent — the new session starts
   fresh — so every agent can; any later prompt needs `supports.fork`. The
   client puts the prompt back in the new session's composer.
+- **Close:** `close-session {sessionId}` → `close-session-ack {sessionId,
+  success}` (false: no such session). It stops the agent, deletes the
+  agent's own conversation and the transcript, and leaves a tombstone so a
+  copy still on a relay does not bring the session back.
+- **Folders:** `create-folder {path, root?, requestId}` → `folder-ack
+  {requestId, success, path?, error?}` makes a folder (git-initialised) at
+  a path relative to the first workspace root, or to the named `root`, for
+  a new session to start in. A folder already there answers success; an
+  absolute path or one that leaves the root is refused with the reason.
 - **Ordering:** each `sessions` list carries `rev`, strictly greater than the
   last one the bridge published (its clock in ms, kept ahead of the stored
   last one, so a restart or a clock set back cannot lower it). The same list
@@ -203,11 +212,11 @@ tagged by `entryType`:
 | `thinking` | model reasoning; `redacted` when the provider withheld it |
 | `tool_call` | `callId`, `toolName` (display only), `kind` (read, edit, delete, move, search, execute, think, fetch, switch_mode, agent — a sub-agent launch —, other), `title`, `locations`, `input` (the whole input as text, bounded; absent for a file change, whose `diff` carries it) |
 | `tool_result` | `callId`, `text`, `isError` |
-| `diff` | `path`, add/del/context `lines`, `truncated` |
+| `diff` | `path`, add/del/context `lines`, `truncated`, `callId?` (the call that made the change) |
 | `todos` | the agent's plan, whole each time: `items[] {text, status: pending|in_progress|completed|cancelled, activeText?}` and the `callId?` that wrote it; the latest one is the plan |
 | `background_task` | work left running beside the turn: `taskId`, `kind: shell|agent|other`, `title`, `status: running|completed|failed|stopped`, `callId?` (the call that started it), `summary?`; the latest entry for a `taskId` is where it stands |
 | `permission_request` | a card: `requestId`, the tool, and `options[] {id, label, kind: allow_once|allow_always|reject_once|reject_always}`; optional `reason` (why the agent asks, in its words) `hook` (the hook that asked, e.g. `PreToolUse:Bash` — it asks every time, so no "always" option) and `hookPlugin` (the plugin that hook comes from, when exactly one loaded plugin and no settings file declares a matching hook) |
-| `question` | one question of an ask: `requestId`, `index`/`count`, `options`, `multiSelect` |
+| `question` | one question of an ask: `requestId`, `index`/`count`, `question`, `header?`, `options`, `multiSelect` |
 | `plan_approval` | a card: `requestId`, `options[]`; optional `revise` (the option that sends the plan back to revise, which the user's feedback may go with) |
 | `resolved` | a card was answered or cancelled: `requestId`, `summary` |
 | `notice` | `session_restart`, `session_died`, `session_failed`, `auth_error` |
@@ -973,8 +982,9 @@ log output. The split is what keeps the bridge agent-neutral:
 ### Framing
 
 One JSON object per line (at most 16 MB): `{"v":1, "id"?:string, "kind":…,
-"payload"?:…}`. Kinds are kebab-case, payload fields camelCase, enum values
-snake_case. Requests carry an `id`; every request gets exactly one reply with
+"payload"?:…}`. Kinds are kebab-case and payload fields camelCase; enum
+values are each enum's own (`crates/agent-protocol` and the generated types
+are the spelling). Requests carry an `id`; every request gets exactly one reply with
 that `id` — its typed reply or `error {message}`. Notifications have no `id`.
 The bridge's ids are `b1, b2, …`; the host's are `h1, h2, …`.
 

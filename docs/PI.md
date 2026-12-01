@@ -72,7 +72,11 @@ resumes from after a restart and what deleting a conversation removes.
 A profile's token never touches a file, nor Pi's environment: the profile
 travels in an environment variable, the token on a pipe of its own (file
 descriptor 3), which the CodeDeck extension reads once as Pi starts and
-registers as the profile's key. Everything Pi starts — the model's shells,
+registers as the profile's key. Pi loads its extensions again when a Pi
+package's command moves it to another conversation (`ctx.newSession`,
+`switchSession`, `fork`, `reload`); those loads reuse the token the first
+one read and never read the descriptor again, and the driver reports the
+new conversation, so a restart resumes it. Everything Pi starts — the model's shells,
 background shells, sub-agents, MCP and language servers — inherits Pi's
 environment, and on Linux any process of the same user can read a process's
 starting environment back from `/proc`, so a token there would be the

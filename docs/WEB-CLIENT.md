@@ -212,7 +212,7 @@ restart).
 ## Rendering
 
 The page renders the protocol's messages itself, in plain JavaScript with no
-build step, about 60 KB in all. Reusing the phone's core instead
+build step, about 70 KB in all. Reusing the phone's core instead
 (`crates/client-core` in wasm) was considered: it is pure, but it and
 `crates/protocol` depend on `nostr`, which pulls `secp256k1-sys`, a C
 library — a wasm build needs the Nostr parts behind a feature or a C
@@ -237,6 +237,16 @@ same rules choose the card, from the entries and the session's state in
 same half second in which a newly docked card takes no answer. The dock is
 built once per card, so the redraws that new output brings never drop a
 choice being made or words typed in it.
+
+Queue and fork follow the phone too (`CLIENT.md`). While a turn runs, a
+Queue button beside Send holds the message on the bridge; the queued
+messages show above the composer, "Queued" while a turn will release them,
+"Held" after a Stop, each with Send now and Remove. Every prompt of the
+user's carries "Fork from here", which starts a new session with the
+conversation before it and puts the prompt in its composer. The session's
+head wraps its mode, Stop and End onto a row of their own when they do not
+fit beside the name and state. The page's icon (`/favicon.png`) is the
+app's launcher icon.
 
 ## Cost
 

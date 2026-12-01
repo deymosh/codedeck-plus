@@ -96,5 +96,6 @@ model sheet.
 
 `codedeck-bridge run --test-mode` (or `CODEDECK_TEST_MODE=1`) replaces the
 SDK with canned sessions answering `/test-message`, `/test-tool`,
-`/test-plan` and `/test-question`, with no account — for trying the phone's
+`/test-plan`, `/test-question` and `/test-question-multiple` (several
+questions in one ask), with no account — for trying the phone's
 flows.

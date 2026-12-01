@@ -509,6 +509,35 @@ describe('PiSession commands and options', () => {
     ]);
   });
 
+  it("follows a conversation an extension's command moved Pi to, and a message meanwhile starts a turn of its own", async () => {
+    const h = withDriver({ fake: { extensionCommands: { fresh: { switchTo: 'pi-session-2' } } } });
+    const ctx = await ready(h);
+    // Pi answers where it is now only later: the command's turn is over
+    // already, so what the user sends meanwhile is a prompt, not a steer
+    // into a run that does not exist.
+    h.fake.holdState();
+    await turn(h.session!, ctx, '/fresh');
+    await turn(h.session!, ctx, 'next');
+    expect(h.fake.commands.filter((c) => c.type === 'prompt').map((c) => c.message)).toEqual(['/fresh', 'next']);
+    expect(h.fake.commands.some((c) => c.type === 'steer')).toBe(false);
+
+    h.fake.releaseState();
+    const moved = await ctx.waitFor((event) => event.type === 'info' && event.nativeSessionId === 'pi-session-2');
+    // The meter is the new conversation's, read again after the move, not
+    // the one left behind.
+    await ctx.waitFor(
+      (event) => ctx.events.indexOf(event) > ctx.events.indexOf(moved) && event.type === 'info' && event.contextPercentage !== undefined,
+    );
+  });
+
+  it('keeps the conversation a command left where it was', async () => {
+    const h = withDriver({ fake: { extensionCommands: { note: {} } } });
+    const ctx = await ready(h);
+    await turn(h.session!, ctx, '/note');
+    await turn(h.session!, ctx, 'next');
+    expect(ctx.events.filter((event) => event.type === 'info' && event.nativeSessionId !== undefined)).toHaveLength(1);
+  });
+
   it('applies a thinking level through Pi’s own command', async () => {
     const h = withDriver();
     await ready(h);

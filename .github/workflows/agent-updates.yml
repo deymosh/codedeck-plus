@@ -5,10 +5,15 @@ name: Agent updates
 # again once none does). It opens an issue rather than a bump PR on purpose:
 # a bump means regenerating the install pins, sometimes re-resolving a
 # package's whole subtree, and a live session against the new version — work
-# an automated PR would only fail CI on.
+# an automated PR would only fail CI on. It also runs when a push to master
+# changes the pins, so a merged bump closes or trims the issue at once
+# instead of leaving it stale until the next weekly run.
 on:
   schedule:
     - cron: '17 6 * * 1'
+  push:
+    branches: [master]
+    paths: [packages/agent-host/package.json]
   workflow_dispatch:
 
 permissions:
