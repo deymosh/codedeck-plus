@@ -1,6 +1,7 @@
 package com.codedeck.plus.ui.transcript
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,6 +20,11 @@ import com.codedeck.plus.ui.transcript.rows.ActivityRow
 import com.codedeck.plus.ui.transcript.rows.ActivitySheetContent
 import com.codedeck.plus.ui.transcript.rows.TaskRow
 import com.codedeck.plus.ui.transcript.rows.DiffRow
+import com.codedeck.plus.ui.session.RevertStatus
+import uniffi.client_ffi.UniffiSessionRevert
+import com.codedeck.plus.ui.transcript.rows.AgentTextRow
+import com.codedeck.plus.ui.transcript.rows.RevertedRow
+import com.codedeck.plus.ui.transcript.rows.UserMessageRow
 import com.codedeck.plus.ui.transcript.rows.ToolSheetContent
 import com.codedeck.plus.ui.transcript.rows.PermissionCard
 import com.codedeck.plus.ui.transcript.rows.PlanApprovalCard
@@ -194,7 +200,7 @@ class TranscriptRowsParityTest {
 
     /** The prompts sheet opened from the fourth prompt: the list starts one
      *  above it, a long prompt ends in an ellipsis, and each prompt carries
-     *  the fork action (an agent that copies conversations, its turn over). */
+     *  the revert and fork actions (an agent that does both, its turn over). */
     @Test
     fun prompts_sheet() {
         val prompts = listOf(
@@ -208,7 +214,54 @@ class TranscriptRowsParityTest {
         paparazzi.snapshot {
             Sheet {
                 Column(Modifier.height(520.dp)) {
-                    PromptsSheetContent(prompts, current = 3, onJump = {}, onClose = {}, fork = PromptFork(anyPrompt = true, busy = false) {})
+                    PromptsSheetContent(
+                        prompts,
+                        current = 3,
+                        onJump = {},
+                        onClose = {},
+                        fork = PromptFork(anyPrompt = true, busy = false) {},
+                        revert = PromptRevert(busy = false, revertsShell = false) {},
+                    )
+                }
+            }
+        }
+    }
+
+    /** A revert's fold between the conversation's rows: folded, then open
+     *  on what it took back, dimmed, and the files it restored. */
+    @Test
+    fun reverted_row() {
+        val folded = DisplayEntry.Reverted(seq = 3, revertSeq = 9, prompts = 2, files = listOf("src/relay.rs", "src/relay_test.rs"))
+        paparazzi.snapshot {
+            Dark {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    UserMessageRow("Why does the relay drop the AUTH challenge?")
+                    RevertedRow(folded, expanded = false, onToggle = {}) {}
+                    RevertedRow(folded.copy(prompts = 1, files = emptyList()), expanded = true, onToggle = {}) {
+                        UserMessageRow("Rewrite the reconnect loop")
+                        AgentTextRow("Rewrote it around a backoff timer.")
+                    }
+                    UserMessageRow("Add a test for it first, then fix it")
+                }
+            }
+        }
+    }
+
+    /** Above the composer: a revert on its way, then one the machine refused. */
+    @Test
+    fun revert_status() {
+        paparazzi.snapshot {
+            Dark {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    RevertStatus(UniffiSessionRevert(seq = 7uL, busy = true, error = null)) {}
+                    RevertStatus(
+                        UniffiSessionRevert(
+                            seq = 7uL,
+                            busy = false,
+                            error = "The session is still working — stop it or wait for the turn to end, then revert.",
+                        ),
+                    ) {}
+                    RevertStatus(UniffiSessionRevert(seq = 7uL, busy = false, error = "Could not revert: the conversation has no message \"Push it\" to go back to.")) {}
                 }
             }
         }

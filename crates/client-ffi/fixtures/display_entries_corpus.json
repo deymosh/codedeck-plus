@@ -2,11 +2,11 @@
   "activity": {
     "agents": [
       {
-        "callSeq": 17,
+        "callSeq": 20,
         "current": "Reading relay.rs",
         "failed": false,
         "finished": false,
-        "groupSeq": 17,
+        "groupSeq": 20,
         "label": "Explore",
         "title": "Audit the reconnect path",
         "toolUses": 2
@@ -59,16 +59,38 @@
       "text": "## Refactor plan\n\nHere's what I'll do, in order."
     },
     {
+      "files": [
+        "packages/core/src/nostr/pool.ts"
+      ],
+      "kind": "reverted",
+      "prompts": 1,
+      "revertSeq": 5,
+      "rows": [
+        {
+          "kind": "userMessage",
+          "seq": 3,
+          "text": "use tokio's pool instead"
+        },
+        {
+          "isPlan": false,
+          "kind": "agentMessage",
+          "seq": 4,
+          "text": "Switching the pool to tokio."
+        }
+      ],
+      "seq": 3
+    },
+    {
       "added": 0,
       "durationMs": 0,
       "failed": 0,
       "kind": "toolGroup",
       "removed": 0,
-      "seq": 3,
+      "seq": 6,
       "steps": [
         {
           "redacted": false,
-          "seq": 3,
+          "seq": 6,
           "step": "thinking",
           "text": "Start with the pool."
         }
@@ -79,7 +101,7 @@
     {
       "isPlan": false,
       "kind": "agentMessage",
-      "seq": 4,
+      "seq": 7,
       "text": "Reading the pool first."
     },
     {
@@ -88,7 +110,7 @@
       "failed": 0,
       "kind": "toolGroup",
       "removed": 0,
-      "seq": 5,
+      "seq": 8,
       "steps": [
         {
           "activeVerb": "Reading",
@@ -103,7 +125,7 @@
             "isError": false,
             "text": "42 lines"
           },
-          "seq": 5,
+          "seq": 8,
           "step": "call",
           "subagent": null,
           "title": "pool.ts",
@@ -125,7 +147,7 @@
             "isError": false,
             "text": "3 matches"
           },
-          "seq": 6,
+          "seq": 9,
           "step": "call",
           "subagent": "explorer",
           "title": "SimplePool",
@@ -166,7 +188,7 @@
       ],
       "reason": null,
       "requestId": "tu-read",
-      "seq": 8,
+      "seq": 11,
       "title": "pool.ts",
       "toolKind": "read",
       "toolName": "Read"
@@ -177,7 +199,7 @@
       "failed": 1,
       "kind": "toolGroup",
       "removed": 1,
-      "seq": 11,
+      "seq": 14,
       "steps": [
         {
           "activeVerb": "Editing",
@@ -213,7 +235,7 @@
             "isError": false,
             "text": "The file has been updated."
           },
-          "seq": 11,
+          "seq": 14,
           "step": "call",
           "subagent": null,
           "title": "packages/core/src/nostr/pool.ts",
@@ -235,7 +257,7 @@
             "isError": true,
             "text": "test reconnect ... FAILED\n\nfailures:\n    reconnect"
           },
-          "seq": 14,
+          "seq": 17,
           "step": "call",
           "subagent": null,
           "title": "cargo test -p core \\…",
@@ -261,7 +283,7 @@
         }
       ],
       "path": "Cargo.lock",
-      "seq": 16,
+      "seq": 19,
       "truncated": false
     },
     {
@@ -270,7 +292,7 @@
       "failed": 0,
       "kind": "toolGroup",
       "removed": 0,
-      "seq": 17,
+      "seq": 20,
       "steps": [
         {
           "activeVerb": "Agent working on",
@@ -290,7 +312,7 @@
                 "isError": false,
                 "text": "7 matches"
               },
-              "seq": 18,
+              "seq": 21,
               "step": "call",
               "subagent": "Explore",
               "title": "reconnect",
@@ -309,7 +331,7 @@
               "input": null,
               "isSubAgent": true,
               "result": null,
-              "seq": 20,
+              "seq": 23,
               "step": "call",
               "subagent": "Explore",
               "title": "relay.rs",
@@ -324,7 +346,7 @@
           "input": "Find every place a socket reconnects and report which ones reset the backoff.",
           "isSubAgent": false,
           "result": null,
-          "seq": 17,
+          "seq": 20,
           "step": "call",
           "subagent": null,
           "title": "Audit the reconnect path",
@@ -346,7 +368,7 @@
             "isError": false,
             "text": "Todos updated"
           },
-          "seq": 21,
+          "seq": 24,
           "step": "call",
           "subagent": null,
           "title": "Update the plan",
@@ -382,7 +404,7 @@
             "isError": false,
             "text": "Command running in background with ID: bg-1"
           },
-          "seq": 24,
+          "seq": 27,
           "step": "call",
           "subagent": null,
           "title": "npm run dev",
@@ -397,7 +419,7 @@
     },
     {
       "kind": "task",
-      "seq": 27,
+      "seq": 30,
       "status": "failed",
       "summary": "exit code 101",
       "taskId": "bg-0",
@@ -406,24 +428,24 @@
     },
     {
       "kind": "error",
-      "seq": 28,
+      "seq": 31,
       "text": "bridge disconnected"
     },
     {
       "kind": "status",
-      "seq": 29,
+      "seq": 32,
       "text": "status: idle"
     },
     {
       "kind": "notice",
       "notice": "session_restart",
-      "seq": 30,
+      "seq": 33,
       "text": "restarted"
     },
     {
       "isPlan": true,
       "kind": "agentMessage",
-      "seq": 31,
+      "seq": 34,
       "text": "1. Extract the reducer\n2. Wire the effects interpreter"
     },
     {
@@ -446,7 +468,7 @@
       ],
       "requestId": "tu-plan",
       "revise": "revise",
-      "seq": 32
+      "seq": 35
     },
     {
       "answered": null,
@@ -468,7 +490,7 @@
         }
       ],
       "requestId": "tu-solo-question",
-      "seq": 33
+      "seq": 36
     },
     {
       "answered": null,
@@ -504,7 +526,7 @@
         }
       ],
       "requestId": "tu-question-group",
-      "seq": 34
+      "seq": 37
     },
     {
       "agentLabel": null,
@@ -529,7 +551,7 @@
       ],
       "reason": "Tests need a human while CI is red",
       "requestId": "tu-permission",
-      "seq": 36,
+      "seq": 39,
       "title": "cargo test",
       "toolKind": "execute",
       "toolName": "Bash"

@@ -269,6 +269,20 @@ sealed class DisplayEntry {
         val summary: String? = null,
     ) : DisplayEntry()
 
+    /** What a revert took back: the rows its span made ([rows], nested
+     *  reverts folded in them), the prompts it took back and the files the
+     *  agent restored. Shown folded; [seq] is its first prompt's,
+     *  [revertSeq] the revert entry's own. */
+    @Serializable
+    @SerialName("reverted")
+    data class Reverted(
+        override val seq: Long,
+        val revertSeq: Long,
+        val prompts: Int,
+        val files: List<String> = emptyList(),
+        val rows: List<DisplayEntry> = emptyList(),
+    ) : DisplayEntry()
+
     @Serializable
     @SerialName("permissionRequest")
     data class PermissionRequest(
@@ -295,6 +309,15 @@ sealed class DisplayEntry {
 /** The response-card key the core uses for question `index` of an ask —
  *  `client_runtime::intent::question_card_key`. */
 fun questionCardKey(requestId: String, index: Int): String = "$requestId:q$index"
+
+/** The row keyed [seq] among these, or inside a revert's fold. */
+fun List<DisplayEntry>.findRow(seq: Long): DisplayEntry? {
+    for (entry in this) {
+        if (entry.seq == seq && entry !is DisplayEntry.Reverted) return entry
+        if (entry is DisplayEntry.Reverted) entry.rows.findRow(seq)?.let { return it }
+    }
+    return null
+}
 
 /** Parses a bare `Vec<DisplayEntry>` JSON array (the shared test fixture
  *  wraps one). `Json.decodeFromString` throws on a genuinely malformed

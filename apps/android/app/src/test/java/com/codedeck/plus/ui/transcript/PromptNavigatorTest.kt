@@ -1,7 +1,9 @@
 package com.codedeck.plus.ui.transcript
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The prompt navigator's jumps land on the list item that shows the prompt. */
@@ -64,6 +66,31 @@ class PromptNavigatorTest {
         assertEquals(listOf(true, true, false), prompts.indices.map { forkable(prompts, it, any) })
         val busy = PromptFork(anyPrompt = true, busy = true) {}
         assertEquals(listOf(false, false, false), prompts.indices.map { forkable(prompts, it, busy) })
+    }
+
+    @Test
+    fun a_prompt_a_revert_took_back_is_no_longer_listed() {
+        val rows = listRowsOf(
+            listOf(
+                user(1, "Fix the relay"),
+                DisplayEntry.Reverted(seq = 3, revertSeq = 5, prompts = 1, rows = listOf(user(3, "Rewrite it"))),
+                user(6, "Add a test first"),
+            ),
+        )
+        assertEquals(listOf(1L, 6L), promptsOf(rows, 0).map { it.seq })
+    }
+
+    @Test
+    fun a_fold_opens_apart_from_its_first_prompt_and_from_a_fold_nested_in_it() {
+        val inner = DisplayEntry.Reverted(seq = 1, revertSeq = 3, prompts = 1, rows = listOf(user(1, "a")))
+        val outer = DisplayEntry.Reverted(seq = 1, revertSeq = 6, prompts = 2, rows = listOf(inner, user(4, "b")))
+        assertEquals(3, setOf(expandKey(outer), expandKey(inner), expandKey(user(1, "a"))).size)
+    }
+
+    @Test
+    fun a_revert_warns_where_commands_changes_stay() {
+        assertTrue(revertConfirmBody(revertsShell = false).endsWith("Changes made by shell commands are not undone."))
+        assertFalse(revertConfirmBody(revertsShell = true).contains("shell"))
     }
 
     @Test
