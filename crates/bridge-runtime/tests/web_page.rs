@@ -15,7 +15,7 @@
 //!
 //! `the_page_times_tool_calls_as_the_phone_does` and
 //! `the_page_docks_the_card_the_phone_would` run the page's own script tests
-//! (`web/steps.test.mjs`, `web/dock.test.mjs`) under `node --test`.
+//! (`web/steps.test.mjs`, `web/dock.test.mjs`, `web/revert.test.mjs`) under `node --test`.
 
 mod support;
 
@@ -362,6 +362,12 @@ fn the_page_times_tool_calls_as_the_phone_does() {
 #[ignore = "needs node"]
 fn the_page_docks_the_card_the_phone_would() {
     page_script_tests("dock.test.mjs");
+}
+
+#[test]
+#[ignore = "needs node"]
+fn the_page_folds_what_a_revert_took_back_as_the_phone_does() {
+    page_script_tests("revert.test.mjs");
 }
 
 #[tokio::test(flavor = "current_thread")]

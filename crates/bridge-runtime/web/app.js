@@ -329,6 +329,9 @@ function transcript(sessionId) {
 }
 
 function onConnected() {
+  // A revert whose answer the dropped connection lost is not waited for:
+  // its entry, if it worked, comes with the transcript's sync.
+  revertPending = null;
   // A creation whose answer the dropped connection lost is not waited for.
   if (pendingCreate) {
     pendingCreate = null;
@@ -411,6 +414,13 @@ function onMessage(msg) {
         forkDraft = null;
         renderNewSession();
       }
+      return;
+    case "revert-ack":
+      if (revertPending?.sessionId !== msg.sessionId || revertPending?.seq !== msg.seq) return;
+      revertPending = null;
+      $("toast").hidden = true;
+      if (!msg.success) notify(/^Could not/.test(msg.error || "") ? msg.error : `Could not revert: ${msg.error || "the agent refused"}`);
+      if (msg.sessionId === selected) redrawTranscript();
       return;
     case "input-ack":
       fileAnswered(msg.inputId, null);
@@ -578,6 +588,27 @@ async function forkAt(seq, text) {
   pendingCreate = "?";
   forkDraft = text;
   notify("Forking — the new session opens when it is ready.");
+}
+
+/** The revert this page asked for and the bridge has not answered. */
+let revertPending = null;
+/** The reverts unfolded on the page, by `<session> <revert seq>`: the
+ *  transcript is drawn anew on every change, the reader's choice is not. */
+const openFolds = new Set();
+
+/** Take the open session back to before the prompt at `seq`, once the user
+ *  confirms; the prompt comes back to the composer to be sent again. */
+async function revertTo(seq, text, revertsShell) {
+  if (revertPending) return notify("A revert is already on its way.");
+  if (!window.confirm(revertConfirmText(revertsShell))) return;
+  const sessionId = selected;
+  const answer = await link.command({ type: "revert-session", sessionId, seq });
+  if (!answer.accepted) return notify(answer.message || "The bridge did not take it.");
+  revertPending = { sessionId, seq };
+  $("input").value = text;
+  $("input").focus();
+  notify("Reverting…");
+  redrawTranscript();
 }
 
 function sortedSessions() {
@@ -967,16 +998,48 @@ function drawTranscript() {
     busy: ["running", "waiting_permission", "waiting_question"].includes(state),
     firstPrompt: firstIndex < 0 ? null : seqs[firstIndex],
   };
-  const rows = [];
-  for (const [i, e] of entries.entries()) {
-    const row = entryRow(e, { resolved, results, diffs, times, docked, session: selected, fork, seq: seqs[i] });
-    if (row) rows.push(e.subagent ? el("div", { class: "sub" }, el("span", { class: "sub-label" }, e.subagent.label || "sub-agent"), row) : row);
-  }
+  const revert = agent?.supports?.revert === true && !fork.busy && !revertPending
+    ? { shell: agent.supports.revertShell === true }
+    : null;
+  const rows = drawRows(entries, seqs, { resolved, results, diffs, times, docked, session: selected, fork, revert });
   $("entries").replaceChildren(...rows);
   $("transcript-empty").hidden = rows.length > 0;
   drawLive();
   if (stick) scroller.scrollTop = scroller.scrollHeight;
   transcriptKey = selected;
+}
+
+/** The transcript's rows, a revert's span folded into one (revert.js) that
+ *  unfolds on the rows it took back — history, offering no fork or revert. */
+function drawRows(entries, seqs, ctx) {
+  const folds = revertFolds(entries, seqs);
+  const drawn = new Set();
+  const rows = [];
+  for (const [i, e] of entries.entries()) {
+    const seq = seqs[i];
+    const fold = folds.find((f) => seq >= f.from && seq <= f.at);
+    if (fold) {
+      if (drawn.has(fold)) continue;
+      drawn.add(fold);
+      const inside = seqs.flatMap((s, j) => (s >= fold.from && s < fold.at ? [j] : []));
+      const key = `${ctx.session} ${fold.at}`;
+      const files = fold.files.length ? [el("div", { class: "reverted-files" }, `Restored: ${fold.files.join(", ")}`)] : [];
+      const box = el("details", { class: "reverted" },
+        el("summary", {}, revertedSummary(fold)),
+        // In a box of its own: a details element lays its content out in a
+        // slot of its own, which no flex rule on it reaches.
+        el("div", { class: "reverted-rows" },
+          ...drawRows(inside.map((j) => entries[j]), inside.map((j) => seqs[j]), { ...ctx, fork: null, revert: null, docked: null }),
+          ...files));
+      box.open = openFolds.has(key);
+      box.addEventListener("toggle", () => (box.open ? openFolds.add(key) : openFolds.delete(key)));
+      rows.push(box);
+      continue;
+    }
+    const row = entryRow(e, { ...ctx, seq });
+    if (row) rows.push(e.subagent ? el("div", { class: "sub" }, el("span", { class: "sub-label" }, e.subagent.label || "sub-agent"), row) : row);
+  }
+  return rows;
 }
 
 function drawLive() {
@@ -1034,10 +1097,20 @@ function entryRow(e, ctx) {
       // Any prompt when the agent copies conversations, else only the first;
       // none while the turn runs, which the bridge refuses.
       const fork = ctx.fork;
-      if (!fork || fork.busy || !(fork.any || ctx.seq === fork.firstPrompt)) return message;
-      const button = el("button", { type: "button", class: "fork", title: "A new session with the conversation before this prompt" }, "Fork from here");
-      button.addEventListener("click", () => forkAt(ctx.seq, e.text));
-      return el("div", { class: "user-turn" }, message, button);
+      const actions = [];
+      // Reverted to: this session, in place, back to before this prompt.
+      if (ctx.revert) {
+        const button = el("button", { type: "button", class: "fork", title: "Take the session back to before this prompt" }, "Revert to here");
+        button.addEventListener("click", () => revertTo(ctx.seq, e.text, ctx.revert.shell));
+        actions.push(button);
+      }
+      if (fork && !fork.busy && (fork.any || ctx.seq === fork.firstPrompt)) {
+        const button = el("button", { type: "button", class: "fork", title: "A new session with the conversation before this prompt" }, "Fork from here");
+        button.addEventListener("click", () => forkAt(ctx.seq, e.text));
+        actions.push(button);
+      }
+      if (!actions.length) return message;
+      return el("div", { class: "user-turn" }, message, el("div", { class: "turn-actions" }, ...actions));
     }
     case "thinking":
       return e.redacted ? el("div", { class: "thinking" }, "Reasoning withheld by the provider.")
