@@ -177,6 +177,93 @@ async fn remove_machine_intent_drops_it_from_the_view_and_erases_its_transcript(
         .await;
 }
 
+/// The inbox follows both what the bridge lists (a session's state) and
+/// what the phone saw (a finished turn nobody looked at), and the second
+/// moves only the UI slice — the inbox has to be read for either.
+#[tokio::test]
+async fn the_inbox_sorts_a_machines_sessions_by_what_they_have_for_the_user() {
+    use client_core::presentation::inbox::InboxBucket;
+    LocalSet::new()
+        .run_until(async {
+            let mut mock = mock_relay().await;
+            let phone = keypair_from_secret_hex(SEC_PHONE).unwrap();
+            let machine = generate_keypair();
+            let spy = Rc::new(Spy::default());
+            let core = core_for(&mock, &phone, Rc::clone(&spy)).await;
+            core.set_machines(vec![machine.pubkey_hex.clone()]);
+            core.start();
+            eose_all(&mut mock).await;
+            core.dispatch(Intent::BeginManualPairing {
+                npub: machine.npub.clone(),
+                token: "tok".into(),
+                relays: mock.url.clone(),
+                label: "laptop".into(),
+            })
+            .await;
+            let sub = drain_traffic_resubscribe(&mut mock).await;
+            push_bridge_to_phone_event(
+                &mock,
+                &machine,
+                &phone.pubkey_hex,
+                &sub,
+                &BridgeToPhone::PairAck(protocol::events::PairAckMsg {
+                    machine: "laptop".into(),
+                    ok: true,
+                    reason: None,
+                    relays: None,
+                    host: None,
+                }),
+            );
+            let key = machine.pubkey_hex.clone();
+            wait_for_async(|| {
+                let core = core.clone();
+                let key = key.clone();
+                async move { core.machines_view().await.machines.contains_key(&key) }
+            })
+            .await;
+            let sub = drain_traffic_resubscribe(&mut mock).await;
+
+            let sessions_msg = protocol::codec::decode_bridge_to_phone(
+                r#"{"v":12,"type":"sessions","machine":"laptop","sessions":[
+                    {"id":"asks","agent":"a","slug":"a","cwd":"/w","lastActivity":"t","lineCount":0,"title":null,"project":"p","state":"waiting_permission"},
+                    {"id":"runs","agent":"a","slug":"r","cwd":"/w","lastActivity":"t","lineCount":0,"title":null,"project":"p","state":"running"},
+                    {"id":"ends","agent":"a","slug":"e","cwd":"/w","lastActivity":"t","lineCount":0,"title":null,"project":"p","state":"idle"}
+                ],"agents":[]}"#,
+            )
+            .unwrap();
+            push_bridge_to_phone_event(&mock, &machine, &phone.pubkey_hex, &sub, &sessions_msg);
+            let buckets = |core: Core| async move {
+                core.inbox_view().await.entries.into_iter().map(|e| (e.session_id, e.bucket)).collect::<Vec<_>>()
+            };
+            wait_for_async(|| {
+                let core = core.clone();
+                async move { buckets(core).await.len() == 2 }
+            })
+            .await;
+            assert_eq!(
+                buckets(core.clone()).await,
+                vec![("asks".to_string(), InboxBucket::NeedsYou), ("runs".to_string(), InboxBucket::Working)]
+            );
+
+            let finished = protocol::codec::decode_bridge_to_phone(
+                r#"{"v":12,"type":"output","sessionId":"ends","seq":1,"entries":[{"entryType":"turn_complete","timestamp":"t"}]}"#,
+            )
+            .unwrap();
+            spy.events.lock().unwrap().clear();
+            push_bridge_to_phone_event(&mock, &machine, &phone.pubkey_hex, &sub, &finished);
+            wait_for_async(|| {
+                let core = core.clone();
+                async move { buckets(core).await.len() == 3 }
+            })
+            .await;
+            assert_eq!(buckets(core.clone()).await[2], ("ends".to_string(), InboxBucket::Done));
+            let events = spy.events.lock().unwrap();
+            assert!(events.contains(&CoreEvent::StateChanged { slice: SliceId::Ui }));
+            assert!(!events.contains(&CoreEvent::StateChanged { slice: SliceId::Machines }));
+        })
+        .await;
+}
+
 #[tokio::test]
 async fn remove_machine_for_a_never_paired_pubkey_is_a_harmless_no_op() {
     LocalSet::new()

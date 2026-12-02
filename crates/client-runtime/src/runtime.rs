@@ -45,7 +45,7 @@ use client_core::stores::backup::ConfigBackup;
 use crate::transport::ws::{WsConfig, WsTransport, PING_EVERY};
 use crate::view::{
     ConnectionView, MachinesView, OutboxView, PairingView,
-    PendingSessionsView, QuickPromptsView, SettingsView, TranscriptRowsView, UiView,
+    InboxView, PendingSessionsView, QuickPromptsView, SettingsView, TranscriptRowsView, UiView,
 };
 
 /// On a resume with the socket still up, a machine whose heartbeat (which
@@ -692,6 +692,12 @@ impl Core {
             pending: Default::default(),
         })
     }
+    /// The sessions with something for the user, across machines. Changes
+    /// with the machines slice and the UI slice (the unread set) alike, and
+    /// with time: a silent machine's heartbeat ages out of it.
+    pub async fn inbox_view(&self) -> InboxView {
+        self.query(ViewQuery::Inbox).await.unwrap_or(InboxView { entries: Vec::new() })
+    }
     /// Everything needed to render one session's transcript: rows
     /// (`1..=local_high`, unpaginated — matches the TS store's own
     /// `entriesOf` contract), sync status, and coverage. The one view
@@ -934,6 +940,7 @@ enum ViewQuery {
     Connection(oneshot::Sender<ConnectionView>),
     QuickPrompts(oneshot::Sender<QuickPromptsView>),
     PendingSessions(oneshot::Sender<PendingSessionsView>),
+    Inbox(oneshot::Sender<InboxView>),
     Ui(oneshot::Sender<UiView>),
     Transcript {
         machine: String,
@@ -1429,6 +1436,9 @@ impl Loop {
             }
             ViewQuery::PendingSessions(reply) => {
                 let _ = reply.send(PendingSessionsView::from_stores(&self.stores));
+            }
+            ViewQuery::Inbox(reply) => {
+                let _ = reply.send(InboxView::from_stores(&self.stores, self.clock.now_ms()));
             }
             ViewQuery::Ui(reply) => {
                 let _ = reply.send(UiView::from_stores(&self.stores));
