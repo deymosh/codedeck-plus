@@ -50,7 +50,7 @@ pub use ports::{
 };
 pub use stores::{CoreStores, HydratedCore};
 pub use view::{
-    AttachedTerminalView, BackupView, ConnectionView, MachinesView, OutboxView, PairingView,
+    AttachedTerminalView, BackupView, ConnectionView, InboxView, MachinesView, OutboxView, PairingView,
     PendingSessionsView, QuickPromptsView, SettingsView, TerminalEndedView, TerminalRefusalView,
     TerminalsView, TranscriptRowsView, TranscriptRowView, TranscriptSyncView, UiView,
 };

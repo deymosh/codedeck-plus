@@ -88,6 +88,7 @@ impl Loop {
                 // It reads: a version mismatch no newer than this is over.
                 if self.stores.machines.note_read(&machine, written) {
                     self.persist_store(StoreId::Machines).await;
+                    self.state_changed(SliceId::Machines);
                 }
                 let now = self.clock.now_ms();
                 // A bridge that took the grant a pair-request carries sends
@@ -164,9 +165,11 @@ impl Loop {
                         theirs.map_or_else(|| "without a version".to_string(), |v| format!("v{v}")),
                         if app_is_older { "the app" } else { "the bridge" },
                     );
-                    // Persisting is how the machines view is told; the mark
-                    // itself is stripped from what is written.
+                    // The mark itself is stripped from what is written; the
+                    // app learns of it from the state change, which the
+                    // debounced write does not emit.
                     self.persist_store(StoreId::Machines).await;
+                    self.state_changed(SliceId::Machines);
                 }
             }
             Ingested::Buffered | Ingested::UnknownMachine => {}

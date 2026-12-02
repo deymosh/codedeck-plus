@@ -188,6 +188,10 @@ async fn a_bridge_of_another_version_is_marked_until_it_is_read_again() {
                 core.machines_view().await.machines[&machine.pubkey_hex].incompatible.map(|i| i.theirs)
             };
             assert_eq!(mark().await, None);
+            // The app shows the mark (and the inbox drops the machine's
+            // states) only once it is told the machines changed.
+            let told = || spy.events.lock().unwrap().contains(&CoreEvent::StateChanged { slice: SliceId::Machines });
+            spy.events.lock().unwrap().clear();
 
             push_raw(r#"{"v":13,"type":"input-ack","sessionId":"s1","inputId":"i1"}"#);
             let key = machine.pubkey_hex.clone();
@@ -200,7 +204,9 @@ async fn a_bridge_of_another_version_is_marked_until_it_is_read_again() {
             })
             .await;
             assert_eq!(mark().await, Some(Some(13)));
+            assert!(told(), "the mark was set without telling the app");
             let delivered = spy.messages.lock().unwrap().len();
+            spy.events.lock().unwrap().clear();
 
             push_raw(r#"{"v":12,"type":"input-ack","sessionId":"s1","inputId":"i1"}"#);
             wait_for_async(|| {
@@ -210,6 +216,7 @@ async fn a_bridge_of_another_version_is_marked_until_it_is_read_again() {
             })
             .await;
             assert_eq!(mark().await, None);
+            assert!(told(), "the mark was cleared without telling the app");
             assert_eq!(spy.messages.lock().unwrap().len(), delivered + 1);
         })
         .await;

@@ -15,6 +15,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use client_core::connection::ConnectionStatus;
+use client_core::presentation::inbox::{build_inbox, InboxEntry};
 use client_core::stores::machines::MachineView;
 use client_core::stores::outbox::OutboxItem;
 use client_core::stores::pairing::{PairingPhase, PairingState};
@@ -92,6 +93,25 @@ impl MachinesView {
             direct_up: BTreeMap::new(),
             agent_styles: s.machines.agent_styles.iter().map(|(h, st)| (h.clone(), st.clone())).collect(),
         }
+    }
+}
+
+// --- inbox -----------------------------------------------------------------
+
+/// The sessions on every machine with something for the user (see
+/// [`client_core::presentation::inbox`]). Built from the machines AND the
+/// unread set, so a consumer re-reads it when either slice changes — and as
+/// time passes, since a machine's heartbeat ages out of it
+/// (`client_core::presentation::inbox::HEARTBEAT_FRESH_MS`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct InboxView {
+    pub entries: Vec<InboxEntry>,
+}
+
+impl InboxView {
+    pub fn from_stores(s: &CoreStores, now_ms: u64) -> Self {
+        Self { entries: build_inbox(&s.machines.machines, &s.ui.unread_sessions, now_ms) }
     }
 }
 

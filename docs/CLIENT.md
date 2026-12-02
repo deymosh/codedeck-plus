@@ -26,7 +26,9 @@ its event loop.
   (send input, answer a card, create a session, pair, change a setting, …).
 - **`*_view()`** — plain-data read projections: connection, machines, outbox,
   pairing, settings, pending sessions, quick prompts, UI state, transcript
-  rows. A consumer reads only the slices it paints.
+  rows, and the inbox. A consumer reads only the slices it paints; the
+  inbox is built from two (the machines and the UI state's unread set), so
+  it is re-read when either changes.
 - **`CoreEvent`** (via `CoreObserver::on_event`) — a small semantic stream:
   `StateChanged { slice }` (re-read that view), `TranscriptAppended`,
   `OutboxSettled`, `PairingSettled`, `ActionFailed`, `FolderAck`, `Ping`. No
@@ -39,7 +41,7 @@ its event loop.
 as the real Rust types; `Intent` crosses as a hand-mapped `UniffiIntent` (a
 UniFFI enum derive is all-or-nothing, and several `Intent` payloads are wire
 types). The Kotlin bindings under `apps/android/app/src/main/java/uniffi/`
-are generated — never hand-edit them; `./codedeck gen-android-bindings`
+are generated — never hand-edit them; `./codedeck regen bindings`
 regenerates them and CI fails on drift.
 
 ## The Android app
@@ -59,6 +61,19 @@ regenerates them and CI fails on drift.
   setting), and the log viewer. `ui/components/` holds the shared kit the
   screens are built from (page frame, grouped rows, buttons, fields, the
   app's own icons).
+
+**The inbox.** The home page lists each machine's sessions under it. Above
+them, one toggle per bucket that holds a session — *Needs you* (waiting on a
+permission or a question), *Working* (a turn runs), *Done* (stopped with
+output not seen yet) — lists that bucket's sessions from every machine in
+one list, newest first. The core sorts the sessions
+(`client_core::presentation::inbox`), and every card's end mark reads the
+same bucket. A session's state counts only while its listing is current: a
+stale or offline listing, a machine that said it is going away or whose last
+heartbeat is over 90 s old (the span the machine header calls "Online"), or a
+bridge on another protocol version leaves only its unread output, under
+*Done*. Since heartbeats age without an event, the home page re-reads the
+inbox on its presence tick.
 
 Pairing is a QR scan of the bridge's `codedeck://pair?…` URL (see
 [`PROTOCOL.md`](PROTOCOL.md#pairing)), or, by hand, the bridge's npub, token

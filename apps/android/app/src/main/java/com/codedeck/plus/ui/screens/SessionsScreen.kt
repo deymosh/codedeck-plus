@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -34,6 +35,7 @@ import androidx.compose.material3.SwipeToDismissBoxDefaults
 import androidx.compose.material3.SwipeToDismissBoxState
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +45,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -77,6 +80,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import uniffi.client_ffi.UniffiInboxEntry
 import uniffi.client_ffi.UniffiIntent
 import uniffi.client_ffi.UniffiMachineSummary
 import uniffi.client_ffi.UniffiPendingSession
@@ -84,15 +88,21 @@ import uniffi.client_ffi.UniffiSessionSummary
 import uniffi.client_runtime.CoreEvent
 import uniffi.client_runtime.SliceId
 
-/** Port of `apps/mobile/src/core/sessionNeedsAttention.ts` — true when the
- *  session is blocked on the user (permission approval or an
- *  AskUserQuestion) OR has unread activity. The waiting branch is
- *  deliberately independent of `isUnread`: the unread mechanism skips the
- *  active session, but a session blocked on the user must light up even
- *  while it IS the active session. State strings are `SessionState`'s
- *  `snake_case` wire spelling. */
-private fun sessionNeedsAttention(state: String?, isUnread: Boolean): Boolean =
-    state == "waiting_permission" || state == "waiting_question" || isUnread
+/** The inbox's buckets in the core's spelling, in the order the filters show them. */
+private val INBOX_BUCKETS = listOf("needs-you", "working", "done")
+
+private fun bucketLabel(bucket: String): String = when (bucket) {
+    "needs-you" -> "Needs you"
+    "working" -> "Working"
+    else -> "Done"
+}
+
+/** The colour a bucket's sessions wear on their state rail (a done one is idle). */
+private fun bucketColor(bucket: String): Color = when (bucket) {
+    "needs-you" -> stateColor("waiting_permission")
+    "working" -> stateColor("running")
+    else -> stateColor("idle")
+}
 
 /** How often the machines' online/offline status is re-read from their last heartbeat. */
 private const val PRESENCE_TICK_MS = 30_000L
@@ -109,6 +119,7 @@ fun SessionsScreen(
     core: CoreHost,
     machines: List<UniffiMachineSummary>,
     pendingSessions: List<UniffiPendingSession>,
+    inbox: List<UniffiInboxEntry>,
     connectionStatus: String?,
     needsPairingCheck: Boolean,
     showCommitBadge: Boolean,
@@ -123,12 +134,17 @@ fun SessionsScreen(
     modifier: Modifier = Modifier,
 ) {
     var refreshing by remember { mutableStateOf(false) }
+    // Kept while a session is open over the page, so Back returns to the
+    // same filter.
+    var filter by rememberSaveable { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
             delay(PRESENCE_TICK_MS)
             now = System.currentTimeMillis()
+            // The inbox ages with the heartbeats too, with no event to say so.
+            core.refreshInbox()
         }
     }
     // A fresh heartbeat moves the machine's status at once, not at the next tick.
@@ -137,6 +153,9 @@ fun SessionsScreen(
     SessionsContent(
         machines = machines,
         pendingSessions = pendingSessions,
+        inbox = inbox,
+        filter = filter,
+        onFilter = { filter = it },
         connectionStatus = connectionStatus,
         needsPairingCheck = needsPairingCheck,
         showCommitBadge = showCommitBadge,
@@ -180,6 +199,9 @@ fun SessionsScreen(
 fun SessionsContent(
     machines: List<UniffiMachineSummary>,
     pendingSessions: List<UniffiPendingSession>,
+    inbox: List<UniffiInboxEntry>,
+    filter: String?,
+    onFilter: (String?) -> Unit,
     connectionStatus: String?,
     needsPairingCheck: Boolean,
     showCommitBadge: Boolean,
@@ -220,6 +242,16 @@ fun SessionsContent(
             if (machines.isNotEmpty()) {
                 ConnectionNotice(connectionStatus, needsPairingCheck)
             }
+            // A bucket emptied while chosen (its last session read or
+            // answered) falls back to every machine's list.
+            val counts = remember(inbox) { inbox.groupingBy { it.bucket }.eachCount() }
+            val shown = filter?.takeIf { (counts[it] ?: 0) > 0 }
+            // Dropped, not just hidden: a session entering the bucket later
+            // must not pull the page back into a filter the user saw end.
+            LaunchedEffect(filter, shown) { if (filter != null && shown == null) onFilter(null) }
+            if (machines.isNotEmpty() && counts.isNotEmpty()) {
+                InboxFilters(counts, shown, onFilter)
+            }
 
             if (machines.isEmpty()) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -242,6 +274,8 @@ fun SessionsContent(
                     SessionList(
                         machines = machines,
                         pendingSessions = pendingSessions,
+                        inbox = inbox,
+                        filter = shown,
                         showCommitBadge = showCommitBadge,
                         unreadSessions = unreadSessions,
                         selectedMachine = selectedMachine,
@@ -259,6 +293,59 @@ fun SessionsContent(
         if (machines.isNotEmpty()) {
             PairFab(onOpenPairing, Modifier.align(Alignment.BottomEnd).padding(Tokens.Space5))
         }
+    }
+}
+
+/**
+ * The inbox across machines: the sessions that need the user, are working,
+ * or finished unseen, one bucket at a time. A bucket shows only while it
+ * holds a session; tapping the chosen one again goes back to every
+ * machine's list. Three toggles, no "All": they fit a narrow phone.
+ */
+@Composable
+private fun InboxFilters(counts: Map<String, Int>, selected: String?, onSelect: (String?) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = Tokens.Space4, vertical = Tokens.Space1),
+        horizontalArrangement = Arrangement.spacedBy(Tokens.Space2),
+    ) {
+        INBOX_BUCKETS.forEach { bucket ->
+            val count = counts[bucket] ?: return@forEach
+            FilterPill(bucketLabel(bucket), count, bucketColor(bucket), on = selected == bucket) {
+                onSelect(if (selected == bucket) null else bucket)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilterPill(label: String, count: Int, dot: Color, on: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(Tokens.RadiusPill)
+    Row(
+        Modifier
+            .heightIn(min = 36.dp)
+            .clip(shape)
+            .background(if (on) Tokens.Accent else Tokens.SurfaceRaised)
+            .border(1.dp, if (on) Tokens.Accent else Tokens.Border, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = Tokens.Space3),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Dot(dot, size = 7.dp)
+        Text(
+            label,
+            color = if (on) Tokens.AccentContrast else Tokens.Text,
+            fontSize = Tokens.TextSm,
+            fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
+        )
+        Text(
+            count.toString(),
+            color = if (on) Tokens.AccentContrast.copy(alpha = 0.6f) else Tokens.TextMuted,
+            fontSize = Tokens.TextSm,
+        )
     }
 }
 
@@ -308,6 +395,8 @@ private fun ConnectionNotice(connectionStatus: String?, needsPairingCheck: Boole
 private fun SessionList(
     machines: List<UniffiMachineSummary>,
     pendingSessions: List<UniffiPendingSession>,
+    inbox: List<UniffiInboxEntry>,
+    filter: String?,
     showCommitBadge: Boolean,
     unreadSessions: Set<String>,
     selectedMachine: String?,
@@ -324,6 +413,16 @@ private fun SessionList(
     val orphanFailed = remember(pendingSessions) {
         pendingSessions.filter { it.machine.isBlank() && it.state == "failed" }.sortedBy { it.seenAt }
     }
+    val buckets = remember(inbox) { inbox.associate { sessionKeyOf(it.machine, it.sessionId) to it.bucket } }
+    // One bucket across every machine, in the inbox's own order.
+    val filtered = remember(inbox, machines, filter) {
+        if (filter == null) return@remember emptyList()
+        val byKey = machines.associateBy { it.pubkeyHex }
+        inbox.filter { it.bucket == filter }.mapNotNull { entry ->
+            val machine = byKey[entry.machine] ?: return@mapNotNull null
+            machine.sessions.firstOrNull { it.id == entry.sessionId }?.let { machine to it }
+        }
+    }
     val groups = remember(machines, pendingSessions) {
         orderedMachines(machines).map { machine ->
             MachineGroup(
@@ -339,6 +438,25 @@ private fun SessionList(
         contentPadding = PaddingValues(start = Tokens.Space4, end = Tokens.Space4, top = Tokens.Space2, bottom = 104.dp),
         verticalArrangement = Arrangement.spacedBy(Tokens.Space2),
     ) {
+        if (filter != null) {
+            items(filtered, key = { (machine, session) -> "${machine.pubkeyHex}-${session.id}" }, contentType = { "session" }) { (machine, session) ->
+                SwipeToDeleteSessionCard(
+                    machine = machine.pubkeyHex,
+                    session = session,
+                    // Which machine it is on, since no header says it here.
+                    machineName = machine.name,
+                    agentName = machine.agents.takeIf { it.size > 1 }?.firstOrNull { it.id == session.agent }?.displayName,
+                    bucket = buckets[sessionKeyOf(machine.pubkeyHex, session.id)],
+                    isUnread = sessionKeyOf(machine.pubkeyHex, session.id) in unreadSessions,
+                    isSelected = selectedMachine == machine.pubkeyHex && selectedSession == session.id,
+                    showCommitBadge = showCommitBadge,
+                    onClick = { onSelectSession(machine.pubkeyHex, session.id) },
+                    onDelete = onDeleteSession,
+                )
+            }
+            return@LazyColumn
+        }
+
         // Failed creates that never reached a machine, once at the top.
         items(orphanFailed, key = { "orphan-${it.pendingId}" }, contentType = { "pending" }) { pending ->
             PendingSessionCard(pending, onDismissPending)
@@ -371,7 +489,9 @@ private fun SessionList(
                 SwipeToDeleteSessionCard(
                     machine = machine.pubkeyHex,
                     session = session,
+                    machineName = null,
                     agentName = machine.agents.takeIf { it.size > 1 }?.firstOrNull { it.id == session.agent }?.displayName,
+                    bucket = buckets[sessionKeyOf(machine.pubkeyHex, session.id)],
                     isUnread = sessionKeyOf(machine.pubkeyHex, session.id) in unreadSessions,
                     isSelected = selectedMachine == machine.pubkeyHex && selectedSession == session.id,
                     showCommitBadge = showCommitBadge,
@@ -455,7 +575,9 @@ private fun NewSessionPill(enabled: Boolean, onClick: () -> Unit) {
 private fun SwipeToDeleteSessionCard(
     machine: String,
     session: UniffiSessionSummary,
+    machineName: String?,
     agentName: String?,
+    bucket: String?,
     isUnread: Boolean,
     isSelected: Boolean,
     showCommitBadge: Boolean,
@@ -508,14 +630,16 @@ private fun SwipeToDeleteSessionCard(
             }
         },
     ) {
-        SessionCard(session, agentName, isUnread, isSelected, showCommitBadge, onClick)
+        SessionCard(session, machineName, agentName, bucket, isUnread, isSelected, showCommitBadge, onClick)
     }
 }
 
 @Composable
 private fun SessionCard(
     session: UniffiSessionSummary,
+    machineName: String?,
     agentName: String?,
+    bucket: String?,
     isUnread: Boolean,
     isSelected: Boolean,
     showCommitBadge: Boolean,
@@ -556,7 +680,7 @@ private fun SessionCard(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tokens.Space2)) {
                 val where = session.project.ifBlank { session.cwd.substringAfterLast('/').substringAfterLast('\\') }
                 Text(
-                    listOfNotNull(where.ifBlank { null }, agentName).joinToString(" · "),
+                    listOfNotNull(machineName, where.ifBlank { null }, agentName).joinToString(" · "),
                     color = Tokens.TextMuted,
                     fontSize = Tokens.TextSm,
                     maxLines = 1,
@@ -571,22 +695,20 @@ private fun SessionCard(
                 }
             }
         }
-        StatusMark(state = session.state, isUnread = isUnread, presence = session.presence)
+        StatusMark(bucket = bucket, presence = session.presence)
     }
 }
 
 /**
- * The card's end mark: the loud attention dot when the session needs the
- * user, the thinking glyph while it runs, otherwise its presence.
+ * The card's end mark, by the session's inbox bucket: the loud attention dot
+ * when it needs the user or finished unseen, the thinking glyph while it
+ * works, otherwise its presence.
  */
 @Composable
-private fun StatusMark(state: String?, isUnread: Boolean, presence: String) {
-    // Blocked on the user outranks everything; a running turn outranks mere
-    // unread output (a turn streaming in the background is always "unread").
-    when {
-        state == "waiting_permission" || state == "waiting_question" -> AttentionDot()
-        state == "running" -> ThinkingGlyph()
-        sessionNeedsAttention(state, isUnread) -> AttentionDot()
+private fun StatusMark(bucket: String?, presence: String) {
+    when (bucket) {
+        "needs-you", "done" -> AttentionDot()
+        "working" -> ThinkingGlyph()
         else -> Dot(presenceColor(presence).copy(alpha = 0.6f))
     }
 }

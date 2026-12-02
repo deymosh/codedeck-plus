@@ -3,4 +3,5 @@
 
 pub mod activity;
 pub mod display_entries;
+pub mod inbox;
 pub mod timing;
