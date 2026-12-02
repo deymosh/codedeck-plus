@@ -39,7 +39,7 @@ use client_runtime::client_core::presentation::display_entries::{
 };
 use client_runtime::client_core::stores::ui::WebSignInState;
 use client_runtime::{
-    MachinesView, OutboxView, PairingView, PendingSessionsView, QuickPromptsView, SettingsView,
+    InboxView, MachinesView, OutboxView, PairingView, PendingSessionsView, QuickPromptsView, SettingsView,
     TranscriptRowsView, UiView,
 };
 use client_runtime::view::TranscriptSyncView;
@@ -1732,6 +1732,39 @@ pub struct UniffiPendingSession {
     pub reason: Option<String>,
     /// ms timestamp the placeholder appeared (sweep bookkeeping).
     pub seen_at: u64,
+}
+
+/// One session with something for the user (`client_core`'s
+/// `presentation::inbox`).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct UniffiInboxEntry {
+    pub machine: String,
+    pub session_id: String,
+    /// `needs-you` (waiting on a permission or a question), `working` (a turn
+    /// runs) or `done` (stopped with output not seen yet).
+    pub bucket: String,
+}
+
+/// Every paired machine's sessions with something for the user: needs you,
+/// then working, then done, each newest activity first. Re-read when the
+/// machines slice OR the UI slice changes.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct UniffiInboxView {
+    pub entries: Vec<UniffiInboxEntry>,
+}
+
+pub fn build_uniffi_inbox_view(v: &InboxView) -> UniffiInboxView {
+    UniffiInboxView {
+        entries: v
+            .entries
+            .iter()
+            .map(|e| UniffiInboxEntry {
+                machine: e.machine.clone(),
+                session_id: e.session_id.clone(),
+                bucket: wire_str(&e.bucket),
+            })
+            .collect(),
+    }
 }
 
 #[derive(Debug, Clone, uniffi::Record)]

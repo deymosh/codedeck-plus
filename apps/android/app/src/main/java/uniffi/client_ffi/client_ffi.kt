@@ -879,6 +879,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_client_ffi_checksum_method_core_identity_npub(
     ): Int
+    external fun uniffi_client_ffi_checksum_method_core_inbox_view(
+    ): Int
     external fun uniffi_client_ffi_checksum_method_core_keepalive(
     ): Int
     external fun uniffi_client_ffi_checksum_method_core_machines_view(
@@ -975,6 +977,8 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_client_ffi_fn_method_core_identity_npub(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_client_ffi_fn_method_core_inbox_view(`ptr`: Long,
+    ): Long
     external fun uniffi_client_ffi_fn_method_core_keepalive(`ptr`: Long,
     ): Long
     external fun uniffi_client_ffi_fn_method_core_machines_view(`ptr`: Long,
@@ -1247,6 +1251,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_client_ffi_checksum_method_core_identity_npub() and 0xFFFF) != 32340) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_client_ffi_checksum_method_core_inbox_view() and 0xFFFF) != 39705) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_client_ffi_checksum_method_core_keepalive() and 0xFFFF) != 65062) {
@@ -1896,6 +1903,14 @@ public interface CoreInterface {
     fun `identityNpub`(): kotlin.String
     
     /**
+     * The sessions with something for the user, across machines. Built from
+     * the machines and the unread set: re-read it on a state change of the
+     * `MACHINES` slice or the `UI` slice, and now and then while it is shown
+     * (a silent machine's heartbeat ages out of it with no event).
+     */
+    suspend fun `inboxView`(): UniffiInboxView
+    
+    /**
      * Check the relay connections now and repair what is broken; resolves
      * within a few seconds. Android calls it from a periodic alarm, holding
      * a wake lock only for the call, instead of keeping the CPU awake.
@@ -2155,6 +2170,32 @@ open class Core: Disposable, AutoCloseable, CoreInterface
     )
     }
     
+
+    
+    /**
+     * The sessions with something for the user, across machines. Built from
+     * the machines and the unread set: re-read it on a state change of the
+     * `MACHINES` slice or the `UI` slice, and now and then while it is shown
+     * (a silent machine's heartbeat ages out of it with no event).
+     */
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `inboxView`() : UniffiInboxView {
+        return uniffiRustCallAsync(
+        callWithHandle { uniffiHandle ->
+            UniffiLib.uniffi_client_ffi_fn_method_core_inbox_view(
+                uniffiHandle,
+                
+            )
+        },
+        { future, callback, continuation -> UniffiLib.ffi_client_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.ffi_client_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.ffi_client_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeUniffiInboxView.lift(it) },
+        // Error FFI converter
+        UniffiNullRustCallStatusErrorHandler,
+    )
+    }
 
     
     /**
@@ -6181,6 +6222,95 @@ public object FfiConverterTypeUniffiHttpResponse: FfiConverterRustBuffer<UniffiH
     override fun write(value: UniffiHttpResponse, buf: ByteBuffer) {
             FfiConverterUShort.write(value.`status`, buf)
             FfiConverterByteArray.write(value.`body`, buf)
+    }
+}
+
+
+
+/**
+ * One session with something for the user (`client_core`'s
+ * `presentation::inbox`).
+ */
+data class UniffiInboxEntry (
+    var `machine`: kotlin.String
+    , 
+    var `sessionId`: kotlin.String
+    , 
+    /**
+     * `needs-you` (waiting on a permission or a question), `working` (a turn
+     * runs) or `done` (stopped with output not seen yet).
+     */
+    var `bucket`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeUniffiInboxEntry: FfiConverterRustBuffer<UniffiInboxEntry> {
+    override fun read(buf: ByteBuffer): UniffiInboxEntry {
+        return UniffiInboxEntry(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: UniffiInboxEntry) = (
+            FfiConverterString.allocationSize(value.`machine`) +
+            FfiConverterString.allocationSize(value.`sessionId`) +
+            FfiConverterString.allocationSize(value.`bucket`)
+    )
+
+    override fun write(value: UniffiInboxEntry, buf: ByteBuffer) {
+            FfiConverterString.write(value.`machine`, buf)
+            FfiConverterString.write(value.`sessionId`, buf)
+            FfiConverterString.write(value.`bucket`, buf)
+    }
+}
+
+
+
+/**
+ * Every paired machine's sessions with something for the user: needs you,
+ * then working, then done, each newest activity first. Re-read when the
+ * machines slice OR the UI slice changes.
+ */
+data class UniffiInboxView (
+    var `entries`: List<UniffiInboxEntry>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeUniffiInboxView: FfiConverterRustBuffer<UniffiInboxView> {
+    override fun read(buf: ByteBuffer): UniffiInboxView {
+        return UniffiInboxView(
+            FfiConverterSequenceTypeUniffiInboxEntry.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: UniffiInboxView) = (
+            FfiConverterSequenceTypeUniffiInboxEntry.allocationSize(value.`entries`)
+    )
+
+    override fun write(value: UniffiInboxView, buf: ByteBuffer) {
+            FfiConverterSequenceTypeUniffiInboxEntry.write(value.`entries`, buf)
     }
 }
 
@@ -14415,6 +14545,34 @@ public object FfiConverterSequenceTypeUniffiHttpHeader: FfiConverterRustBuffer<L
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeUniffiHttpHeader.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeUniffiInboxEntry: FfiConverterRustBuffer<List<UniffiInboxEntry>> {
+    override fun read(buf: ByteBuffer): List<UniffiInboxEntry> {
+        val len = buf.getInt()
+        return List<UniffiInboxEntry>(len) {
+            FfiConverterTypeUniffiInboxEntry.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<UniffiInboxEntry>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeUniffiInboxEntry.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<UniffiInboxEntry>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeUniffiInboxEntry.write(it, buf)
         }
     }
 }

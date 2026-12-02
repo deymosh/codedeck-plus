@@ -52,13 +52,13 @@ pub use signer::{
 };
 use observer::UniffiObserver;
 pub use views::{
-    UniffiAttachedTerminal, UniffiMachinesView, UniffiOutboxView, UniffiPairingCandidateView,
+    UniffiAttachedTerminal, UniffiInboxView, UniffiMachinesView, UniffiOutboxView, UniffiPairingCandidateView,
     UniffiPairingView, UniffiPendingSessionsView, UniffiQuickPromptsView, UniffiSettingsView,
     UniffiTerminalEnded, UniffiTerminalInfo, UniffiTerminalRefusal, UniffiTerminalsView,
     UniffiTranscriptDelta, UniffiUiView,
 };
 use views::{
-    build_uniffi_machines_view, build_uniffi_outbox_view, build_uniffi_pairing_view,
+    build_uniffi_inbox_view, build_uniffi_machines_view, build_uniffi_outbox_view, build_uniffi_pairing_view,
     build_uniffi_pending_sessions_view, build_uniffi_quick_prompts_view, build_uniffi_settings_view,
     build_uniffi_transcript_delta, build_uniffi_ui_view, responded_cards_for, TranscriptCache,
     TranscriptDeltaBase,
@@ -449,6 +449,14 @@ impl Core {
 
     pub async fn machines_view(&self) -> UniffiMachinesView {
         build_uniffi_machines_view(&self.handle.machines_view().await)
+    }
+
+    /// The sessions with something for the user, across machines. Built from
+    /// the machines and the unread set: re-read it on a state change of the
+    /// `MACHINES` slice or the `UI` slice, and now and then while it is shown
+    /// (a silent machine's heartbeat ages out of it with no event).
+    pub async fn inbox_view(&self) -> UniffiInboxView {
+        build_uniffi_inbox_view(&self.handle.inbox_view().await)
     }
 
     pub async fn outbox_view(&self) -> UniffiOutboxView {
