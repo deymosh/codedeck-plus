@@ -128,8 +128,8 @@ fn ack_state(success: bool) -> AckState {
 pub struct UiState {
     pub selected_machine: Option<String>,
     pub selected_session: Option<String>,
-    /// `session_key_of(machine, session)` → has unread activity (the attention
-    /// dot's `is_unread` input — see [`crate::session_needs_attention`]).
+    /// `session_key_of(machine, session)` → has unread activity (the inbox's
+    /// `done` input — see [`crate::presentation::inbox`]).
     pub unread_sessions: BTreeSet<String>,
     /// session key → optimistically-responded card ids (tool_use ids).
     pub responded_cards: BTreeMap<String, BTreeSet<String>>,

@@ -20,5 +20,4 @@ pub mod mcp_import;
 pub mod notifications;
 pub mod presentation;
 pub mod selection_persistence;
-pub mod session_needs_attention;
 pub mod stores;
