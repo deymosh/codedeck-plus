@@ -29,6 +29,7 @@ import uniffi.client_runtime.SliceId
 import uniffi.client_ffi.Core
 import uniffi.client_ffi.CoreListener
 import uniffi.client_ffi.UniffiIdentitySigner
+import uniffi.client_ffi.UniffiInboxView
 import uniffi.client_ffi.UniffiIntent
 import uniffi.client_ffi.UniffiMachinesView
 import uniffi.client_ffi.UniffiNotifier
@@ -132,6 +133,12 @@ class CoreHost(
     private val _pendingSessions = MutableStateFlow<UniffiPendingSessionsView?>(null)
     val pendingSessions: StateFlow<UniffiPendingSessionsView?> = _pendingSessions.asStateFlow()
 
+    /** The sessions with something for the user, across machines — built
+     *  from the machines AND the unread set, so re-read on a change of
+     *  either slice. */
+    private val _inbox = MutableStateFlow<UniffiInboxView?>(null)
+    val inbox: StateFlow<UniffiInboxView?> = _inbox.asStateFlow()
+
     private val _pairing = MutableStateFlow<UniffiPairingView?>(null)
     val pairing: StateFlow<UniffiPairingView?> = _pairing.asStateFlow()
 
@@ -173,6 +180,7 @@ class CoreHost(
     private val quickPromptsRefresher = SliceRefresher(_quickPrompts) { core.quickPromptsView() }
     private val pendingSessionsRefresher = SliceRefresher(_pendingSessions) { core.pendingSessionsView() }
     private val pairingRefresher = SliceRefresher(_pairing) { core.pairingView() }
+    private val inboxRefresher = SliceRefresher(_inbox) { core.inboxView() }
 
     // Constructed last: `Core` holds `this` as its listener and may call back
     // from its own thread straight away, so every field a callback touches
@@ -194,6 +202,7 @@ class CoreHost(
         refreshQuickPrompts()
         refreshPendingSessions()
         refreshPairing()
+        refreshInbox()
     }
 
     fun stop() = core.stop()
@@ -321,8 +330,14 @@ class CoreHost(
         _events.tryEmit(event)
         when (event) {
             is CoreEvent.StateChanged -> when (event.slice) {
-                SliceId.MACHINES -> refreshMachines()
-                SliceId.UI -> refreshUi()
+                SliceId.MACHINES -> {
+                    refreshMachines()
+                    refreshInbox()
+                }
+                SliceId.UI -> {
+                    refreshUi()
+                    refreshInbox()
+                }
                 SliceId.OUTBOX -> refreshOutbox()
                 SliceId.SETTINGS -> refreshSettings()
                 SliceId.QUICK_PROMPTS -> refreshQuickPrompts()
@@ -342,6 +357,10 @@ class CoreHost(
     }
 
     private fun refreshMachines() = machinesRefresher.request()
+
+    /** Re-read the inbox: it ages with the machines' heartbeats, which no
+     *  event announces, so a screen showing it asks on its own tick. */
+    fun refreshInbox() = inboxRefresher.request()
 
     private fun refreshUi() = uiRefresher.request()
 

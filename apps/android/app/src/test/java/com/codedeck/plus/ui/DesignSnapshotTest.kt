@@ -80,6 +80,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import org.junit.Rule
 import org.junit.Test
 import uniffi.client_ffi.UniffiPairingView
+import uniffi.client_ffi.UniffiInboxEntry
 import uniffi.client_ffi.UniffiPendingSession
 import uniffi.client_runtime.CoreEvent
 import com.codedeck.plus.ui.components.AgentLook
@@ -98,6 +99,12 @@ private val pages: Map<String, @Composable () -> Unit> = linkedMapOf(
         SessionsContent(
             machines = listOf(workstation, buildBox),
             pendingSessions = listOf(UniffiPendingSession("p1", buildBox.pubkeyHex, buildBox.name, "t", "pending", null, 1uL)),
+            inbox = listOf(
+                UniffiInboxEntry(workstation.pubkeyHex, "s2", "needs-you"),
+                UniffiInboxEntry(workstation.pubkeyHex, "s1", "working"),
+                UniffiInboxEntry(workstation.pubkeyHex, "s3", "done"),
+            ),
+            filter = null, onFilter = {},
             connectionStatus = "connected", needsPairingCheck = false, showCommitBadge = true,
             unreadSessions = setOf(sessionKeyOf(workstation.pubkeyHex, "s3")),
             selectedMachine = workstation.pubkeyHex, selectedSession = "s1", now = NOW, refreshing = false,
@@ -105,9 +112,28 @@ private val pages: Map<String, @Composable () -> Unit> = linkedMapOf(
             onDeleteSession = { _, _, _ -> }, onDismissPending = {}, onOpenSettings = {}, onOpenPairing = {},
         )
     },
+    // One bucket across machines: each card says which machine it is on.
+    "home_inbox_done" to {
+        SessionsContent(
+            machines = listOf(workstation, buildBox), pendingSessions = emptyList(),
+            inbox = listOf(
+                UniffiInboxEntry(workstation.pubkeyHex, "s2", "needs-you"),
+                UniffiInboxEntry(workstation.pubkeyHex, "s1", "working"),
+                UniffiInboxEntry(buildBox.pubkeyHex, "s4", "done"),
+                UniffiInboxEntry(workstation.pubkeyHex, "s3", "done"),
+            ),
+            filter = "done", onFilter = {},
+            connectionStatus = "connected", needsPairingCheck = false, showCommitBadge = true,
+            unreadSessions = setOf(sessionKeyOf(workstation.pubkeyHex, "s3"), sessionKeyOf(buildBox.pubkeyHex, "s4")),
+            selectedMachine = null, selectedSession = null, now = NOW, refreshing = false,
+            onRefresh = {}, onSelectSession = { _, _ -> }, onNewSession = {}, onOpenMachine = {},
+            onDeleteSession = { _, _, _ -> }, onDismissPending = {}, onOpenSettings = {}, onOpenPairing = {},
+        )
+    },
     "home_nothing_paired" to {
         SessionsContent(
-            machines = emptyList(), pendingSessions = emptyList(), connectionStatus = "connecting", needsPairingCheck = false,
+            machines = emptyList(), pendingSessions = emptyList(), inbox = emptyList(), filter = null, onFilter = {},
+            connectionStatus = "connecting", needsPairingCheck = false,
             showCommitBadge = true, unreadSessions = emptySet(), selectedMachine = null, selectedSession = null, now = NOW,
             refreshing = false, onRefresh = {}, onSelectSession = { _, _ -> }, onNewSession = {}, onOpenMachine = {},
             onDeleteSession = { _, _, _ -> }, onDismissPending = {}, onOpenSettings = {}, onOpenPairing = {},
@@ -629,6 +655,7 @@ class DesignSnapshotTest {
     )
 
     @Test fun home() = paparazzi.page("home")
+    @Test fun home_inbox_done() = paparazzi.page("home_inbox_done")
     @Test fun home_nothing_paired() = paparazzi.page("home_nothing_paired")
     @Test fun session() = paparazzi.page("session")
     @Test fun session_composer_opencode() = paparazzi.page("session_composer_opencode")

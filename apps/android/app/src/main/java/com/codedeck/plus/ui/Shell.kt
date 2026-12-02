@@ -171,6 +171,7 @@ fun Shell(
     val pairing by core.pairing.collectAsState()
     val settings by core.settings.collectAsState()
     val pendingSessions by core.pendingSessions.collectAsState()
+    val inbox by core.inbox.collectAsState()
     val scope = rememberCoroutineScope()
 
     val machines = machinesView?.machines ?: emptyList()
@@ -369,6 +370,7 @@ fun Shell(
                     core = core,
                     machines = machines,
                     pendingSessions = pendingSessions?.pending.orEmpty(),
+                    inbox = inbox?.entries.orEmpty(),
                     connectionStatus = connection?.status,
                     needsPairingCheck = connection?.needsPairingCheck ?: false,
                     showCommitBadge = settings?.showCommitBadge ?: false,

@@ -69,7 +69,10 @@ internal enum class MachinePresence(val label: String, val color: Color) {
     Mismatched("Update needed", Tokens.Warn),
 }
 
-/** A heartbeat older than this means the bridge is not running (it beats every 30 s). */
+/** A heartbeat older than this means the bridge is not running (it beats
+ *  every 30 s). The core's inbox stops counting a machine's session states
+ *  at the same age (`client_core::presentation::inbox::HEARTBEAT_FRESH_MS`):
+ *  keep the two equal, or a session reads "working" under an offline machine. */
 private const val HEARTBEAT_FRESH_MS = 90_000L
 
 internal fun machinePresence(machine: UniffiMachineSummary, now: Long): MachinePresence {
