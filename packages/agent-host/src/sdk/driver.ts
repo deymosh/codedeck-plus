@@ -108,10 +108,13 @@ export interface DriverSession {
  *  the last change did, in the agent's words, when it says. Without
  *  marketplaces, `installHint` says what `install` takes (the install
  *  field's placeholder) and `installNote` where an install comes from and
- *  how a change reaches sessions — the driver's words, since only it knows. */
+ *  how a change reaches sessions — the driver's words, since only it knows.
+ *  `suggestedMarketplace` is the one to start from, which a client offers
+ *  while none is added. */
 export interface PluginState {
   installed: InstalledPlugin[];
   marketplaces?: PluginMarketplace[];
+  suggestedMarketplace?: PluginMarketplace;
   toggles: boolean;
   installHint?: string;
   installNote?: string;

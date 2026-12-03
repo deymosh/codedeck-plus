@@ -183,6 +183,13 @@ interface CliMarketplace {
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
 
+/** Anthropic's own marketplace, the one Claude Code's docs start from: the
+ *  name the CLI gives it once added, and the repository it is added by. */
+export const OFFICIAL_MARKETPLACE: PluginMarketplace = {
+  name: 'claude-plugins-official',
+  source: 'anthropics/claude-plugins-official',
+};
+
 export function toInstalled(entries: CliInstalled[], describe: (installPath: string) => string | undefined): InstalledPlugin[] {
   return entries.flatMap((e) => {
     const id = str(e.id);
@@ -312,6 +319,7 @@ export class ClaudePlugins implements PluginManager {
     return {
       installed: toInstalled(asArray<CliInstalled>(lists.installed), this.describe),
       marketplaces: toMarketplaces(asArray<CliMarketplace>(marketplaces)),
+      suggestedMarketplace: OFFICIAL_MARKETPLACE,
       toggles: true,
       ...(available ? { available: toAvailable(asArray<CliAvailable>(lists.available)) } : {}),
     };

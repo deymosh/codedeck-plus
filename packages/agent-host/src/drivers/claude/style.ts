@@ -132,4 +132,16 @@ export const CLAUDE_STYLE: AgentStyle = {
   // CLI's error colour, which on the phone is a state colour and not the
   // agent's to set.
   modeColors: { plan: '#48968C', acceptEdits: '#AF87FF' },
+  // The session header's tag for a model the CLI reports by its full id:
+  // family initial and version, as the CLI's own model picker names them
+  // (Opus 5, Sonnet 4.6). A model missing here reads by its list name.
+  modelTags: {
+    'claude-opus-5': 'O5',
+    'claude-opus-4-8': 'O4.8',
+    'claude-opus-4-7': 'O4.7',
+    'claude-sonnet-5': 'S5',
+    'claude-sonnet-4-6': 'S4.6',
+    'claude-haiku-4-5-20251001': 'H4.5',
+    'claude-fable-5': 'F5',
+  },
 };
