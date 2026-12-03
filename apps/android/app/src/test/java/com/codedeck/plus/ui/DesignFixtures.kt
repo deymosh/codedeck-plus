@@ -93,6 +93,7 @@ internal object DesignFixtures {
         toolGlyphs = mapOf("other" to "●"), resultMark = "⎿", userMessage = UniffiUserMessageShape.Prompt(">"),
         wordmark = listOf(" ▐▛███▜▌ ", "▝▜█████▛▘", "  ▘▘ ▝▝  "), wordmarkSplit = 0u,
         accent = 0xFFD77757u, modeColors = mapOf("plan" to 0xFF48968Cu, "acceptEdits" to 0xFFAF87FFu),
+        modelTags = mapOf("claude-opus-5" to "O5", "claude-sonnet-5" to "S5", "claude-sonnet-4-6" to "S4.6"),
     )
 
     /** OpenCode's style as its driver reports it, its mode colours keyed by this fixture's modes. */
@@ -107,7 +108,7 @@ internal object DesignFixtures {
             "█  █ █  █ █▀▀▀ █  █ █    █  █ █  █ █▀▀▀",
             "▀▀▀▀ █▀▀▀ ▀▀▀▀ ▀  ▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀",
         ),
-        wordmarkSplit = 20u, accent = null, modeColors = mapOf("build" to 0xFF5C9CF5u, "plan" to 0xFF9D7CD8u),
+        wordmarkSplit = 20u, accent = null, modeColors = mapOf("build" to 0xFF5C9CF5u, "plan" to 0xFF9D7CD8u), modelTags = emptyMap(),
     )
 
     /** DeepSeek Harness's style as its driver reports it: a one-tone wordmark and nothing else. */
@@ -120,7 +121,7 @@ internal object DesignFixtures {
             "█  █ █▀▀▀ █▀▀▀ █  █ ▀▀▀█ █▀▀▀ █▀▀▀ █▀▄ ",
             "▀▀▀▀ ▀▀▀▀ ▀▀▀▀ █▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀  ▀",
         ),
-        wordmarkSplit = 0u, accent = null, modeColors = emptyMap(),
+        wordmarkSplit = 0u, accent = null, modeColors = emptyMap(), modelTags = emptyMap(),
     )
 
     /** Qwen Code's style as its driver reports it: its CLI's spinner and prompt mark, a gold "QWEN", its mode colours. */
@@ -135,7 +136,7 @@ internal object DesignFixtures {
             "▀▀▀█ ▀▀▀▀ ▀▀▀▀ ▀  ▀",
         ),
         wordmarkSplit = 0u, accent = 0xFFFFD700u,
-        modeColors = mapOf("plan" to 0xFFAAD94Cu, "auto-edit" to 0xFFFFD700u, "auto" to 0xFF39BAE6u),
+        modeColors = mapOf("plan" to 0xFFAAD94Cu, "auto-edit" to 0xFFFFD700u, "auto" to 0xFF39BAE6u), modelTags = emptyMap(),
     )
 
     val claude = UniffiAgent(
@@ -222,6 +223,14 @@ internal object DesignFixtures {
         busy = listOf("frontend-design@$OFFICIAL"),
         notice = UniffiPluginNotice("update", "commit-commands@$OFFICIAL", "Updated from 2a8ad9f74633 to fa59bc903774."),
         failure = UniffiPluginFailure("install", "nope@$OFFICIAL", "Plugin \"nope\" not found in marketplace \"$OFFICIAL\""),
+        suggestedMarketplace = UniffiPluginMarketplace(OFFICIAL, "anthropics/claude-plugins-official"),
+    )
+
+    /** Claude Code on a machine with no plugins and no marketplace yet: the
+     *  one its driver suggests is offered. */
+    val claudePluginsEmpty = claudePlugins.copy(
+        installed = emptyList(), marketplaces = emptyList(), available = emptyList(),
+        busy = emptyList(), notice = null, failure = null,
     )
 
     val opencodePlugins = UniffiAgentPlugins(

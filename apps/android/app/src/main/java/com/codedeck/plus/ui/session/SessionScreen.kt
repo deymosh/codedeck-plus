@@ -867,7 +867,7 @@ fun SessionScreen(
             // with a context marker (`[1m]`) the list's id does not carry.
             val sessionModel = session?.model?.let { m -> listedModelId(m, modelLists) ?: m }
             val sessionOptions = SessionOptions(
-                modelName = sessionModel?.let { m -> listedModelName(m, modelLists) ?: modelLabel(m) },
+                modelName = sessionModel?.let { m -> modelLabel(m, agent?.style?.modelTags.orEmpty(), modelLists) },
                 model = sessionModel,
                 models = when {
                     boundProfile != null -> boundProfile.models
@@ -1157,22 +1157,9 @@ internal fun sessionCost(usd: Double): String? = when {
     else -> "$" + String.format(java.util.Locale.ROOT, "%.0f", usd)
 }
 
-// --- Compact model tag for the header badge (port of
-// `apps/mobile/src/ui/modelLabel.ts`, itself the old app's `modelLabel`):
-// the ctxBox shares a narrow header row with the cwd, the connection chip
-// and the usage box, so the model shows as a terse tag ("O5", "S4.6") rather
-// than the SDK's raw id.
-
-/** Known model id → compact tag — `modelLabel.ts`'s TAGS table. */
-private val MODEL_TAGS = listOf(
-    "claude-opus-5" to "O5",
-    "claude-opus-4-8" to "O4.8",
-    "claude-opus-4-7" to "O4.7",
-    "claude-sonnet-5" to "S5",
-    "claude-sonnet-4-6" to "S4.6",
-    "claude-haiku-4-5-20251001" to "H4.5",
-    "claude-fable-5" to "F5",
-)
+// --- The model's name in the header: the ctxBox shares a narrow row with
+// the cwd, the connection chip and the usage box, so a model the agent has a
+// short tag for shows as that tag ("O5", "S4.6") rather than its raw id.
 
 /** `claude-opus-5[1m]` / `claude-opus-5-1m` → `claude-opus-5`: the 1M-ness
  *  is already legible in the context figure beside the tag (`90k/1M`). */
@@ -1181,19 +1168,19 @@ private fun stripContextMarker(id: String): String = id
     .replace(Regex("-1m\\b", RegexOption.IGNORE_CASE), "")
 
 /**
- * Compact tag for a model id; `?` when the session has no model recorded —
- * honest rather than guessing. Known ids map through [MODEL_TAGS]; an
- * unknown/custom model (a provider profile's id, a new release) gets its
- * `claude-` vendor prefix and any `-YYYYMMDD` date suffix stripped. Non-
- * claude ids (an OpenCode `<provider>/<model>` id, for one) pass through
- * UNCHANGED — the header pairs this with the chip's marquee below for
- * exactly those.
+ * The header's name for model [id]: the short tag the agent's style gives it
+ * ([tags], by model id, matched without a context marker), else the name a
+ * model list gives it — its agent's, or a provider profile's, so an OpenCode
+ * or gateway id such as `ccr/OpenCode Go/deepseek-v4.1-flash` reads as
+ * `deepseek-v4.1-flash`, as in the model picker — else the id without its
+ * context marker, which the chip's marquee keeps legible. `?` when the session has no model
+ * recorded: honest rather than guessing.
  */
-internal fun modelLabel(id: String?): String {
+internal fun modelLabel(id: String?, tags: Map<String, String>, lists: List<List<UniffiModelEntry>>): String {
     if (id.isNullOrEmpty()) return "?"
     val base = stripContextMarker(id)
-    MODEL_TAGS.firstOrNull { (modelId) -> modelId == base }?.let { return it.second }
-    return base.replace(Regex("^claude-"), "").replace(Regex("-\\d{8}$"), "")
+    tags[base]?.let { return it }
+    return lists.firstNotNullOfOrNull { list -> list.firstOrNull { it.id == id }?.label?.takeIf { it.isNotBlank() } } ?: base
 }
 
 /** The id a model list has for the session's model [id], which an agent
@@ -1203,18 +1190,6 @@ internal fun listedModelId(id: String, lists: List<List<UniffiModelEntry>>): Str
     lists.firstNotNullOfOrNull { list -> list.firstOrNull { it.id == id } }?.let { return it.id }
     val key = stripContextMarker(id)
     return lists.firstNotNullOfOrNull { list -> list.firstOrNull { stripContextMarker(it.id) == key } }?.id
-}
-
-/**
- * The name a model list gives the session's model [id] — its agent's list,
- * or a provider profile's — for a model [MODEL_TAGS] has no compact tag
- * for: an OpenCode or gateway id such as `ccr/OpenCode Go/deepseek-v4.1-flash`
- * reads as `deepseek-v4.1-flash`, as in the model picker. Null when the tag
- * table knows it, or no list names it.
- */
-internal fun listedModelName(id: String?, lists: List<List<UniffiModelEntry>>): String? {
-    if (id.isNullOrEmpty() || MODEL_TAGS.any { (modelId) -> modelId == stripContextMarker(id) }) return null
-    return lists.firstNotNullOfOrNull { list -> list.firstOrNull { it.id == id }?.label?.takeIf { it.isNotBlank() } }
 }
 
 // --- Subscription-usage presentation helpers (port of `ui/usageFormat.ts`'s
