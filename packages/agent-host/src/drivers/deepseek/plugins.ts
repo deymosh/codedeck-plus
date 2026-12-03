@@ -25,6 +25,7 @@ import { mkdirSync } from 'node:fs';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import type { PluginManager, PluginState } from '../../sdk/driver';
+import { Serial } from '../../sdk/serial';
 import type { InstalledPlugin, PluginAction } from '../../sdk/types';
 import type { ConfigVersion } from '../../acp/runtime';
 import { dshCommand, type SpawnFn } from './runtime';
@@ -121,17 +122,17 @@ interface Manifest {
 export class DeepSeekPlugins implements PluginManager {
   private message: string | undefined;
   /** One change at a time: each may rewrite the manifest. */
-  private queue: Promise<unknown> = Promise.resolve();
+  private readonly serial = new Serial();
 
   constructor(private readonly options: DeepSeekPluginsOptions) {}
 
   list(available: boolean): Promise<PluginState> {
     void available; // No marketplaces to ask about.
-    return this.serial(async () => this.state(await this.manifest(), undefined));
+    return this.serial.run(async () => this.state(await this.manifest(), undefined));
   }
 
   act(action: PluginAction, target: string): Promise<PluginState> {
-    return this.serial(async () => {
+    return this.serial.run(async () => {
       if (action === 'add-marketplace' || action === 'remove-marketplace' || action === 'update-marketplace') {
         throw new Error('The DeepSeek Harness installs plugins from npm by package name; it has no plugin marketplaces.');
       }
@@ -223,12 +224,6 @@ export class DeepSeekPlugins implements PluginManager {
     } catch {
       return false;
     }
-  }
-
-  private serial<T>(work: () => Promise<T>): Promise<T> {
-    const next = this.queue.then(work, work);
-    this.queue = next.catch(() => {});
-    return next;
   }
 
   private async manifest(): Promise<Manifest> {

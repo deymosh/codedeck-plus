@@ -23,6 +23,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import { providerApiRoot } from '../../sdk/providerModels';
+import { Serial } from '../../sdk/serial';
 import type { ProviderBinding } from '../../sdk/types';
 
 /** The environment-name namespace the per-profile tokens travel in. The
@@ -225,7 +226,7 @@ export async function editQwenSettings(
  * overlapping rewrites of one file would leave whichever finished last.
  */
 export class QwenSettingsFile {
-  private queue: Promise<unknown> = Promise.resolve();
+  private readonly serial = new Serial();
 
   constructor(
     readonly home: string,
@@ -233,17 +234,11 @@ export class QwenSettingsFile {
   ) {}
 
   read(): Promise<Record<string, unknown>> {
-    return this.serial(() => readQwenSettings(this.home, this.log));
+    return this.serial.run(() => readQwenSettings(this.home, this.log));
   }
 
   edit(edit: (existing: Record<string, unknown>) => Record<string, unknown>): Promise<Record<string, unknown>> {
-    return this.serial(() => editQwenSettings(this.home, this.log, edit));
-  }
-
-  private serial<T>(work: () => Promise<T>): Promise<T> {
-    const next = this.queue.then(work, work);
-    this.queue = next.catch(() => {});
-    return next;
+    return this.serial.run(() => editQwenSettings(this.home, this.log, edit));
   }
 }
 

@@ -16,6 +16,7 @@ import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { shortDescription } from '../../sdk/commands';
 import type { PluginManager, PluginState } from '../../sdk/driver';
+import { Serial } from '../../sdk/serial';
 import type { AvailablePlugin, InstalledPlugin, PluginAction, PluginMarketplace } from '../../sdk/types';
 
 export interface CliResult {
@@ -274,7 +275,7 @@ const touchesCatalog: Partial<Record<PluginAction, boolean>> = {
 export class ClaudePlugins implements PluginManager {
   /** One CLI invocation at a time: they all write the same settings and
    *  plugin cache. */
-  private queue: Promise<unknown> = Promise.resolve();
+  private readonly serial = new Serial();
 
   constructor(
     private readonly run: CliRunner,
@@ -284,11 +285,11 @@ export class ClaudePlugins implements PluginManager {
   ) {}
 
   list(available: boolean): Promise<PluginState> {
-    return this.serial(() => this.read(available));
+    return this.serial.run(() => this.read(available));
   }
 
   act(action: PluginAction, target: string): Promise<PluginState> {
-    return this.serial(async () => {
+    return this.serial.run(async () => {
       if (target === '' || target.startsWith('-')) throw new Error('That is not a plugin or marketplace name.');
       const result = await this.run(actionArgs(action, target), CHANGE_TIMEOUT_MS);
       const json = lastJson(result.stdout);
@@ -299,12 +300,6 @@ export class ClaudePlugins implements PluginManager {
       const message = action === 'update' ? updateMessage(json) : undefined;
       return { ...state, ...(message ? { message } : {}) };
     });
-  }
-
-  private serial<T>(work: () => Promise<T>): Promise<T> {
-    const next = this.queue.then(work, work);
-    this.queue = next.catch(() => {});
-    return next;
   }
 
   private async read(available: boolean): Promise<PluginState> {

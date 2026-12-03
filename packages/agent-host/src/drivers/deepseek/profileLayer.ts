@@ -16,6 +16,7 @@
  */
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
+import { Serial } from '../../sdk/serial';
 
 /** A block's markers: the lines that bound the text this bridge owns. */
 export interface LayerBlock {
@@ -25,8 +26,8 @@ export interface LayerBlock {
   readonly end: string;
 }
 
-/** One file's editors, so two blocks never write over each other. */
-const queues = new Map<string, Promise<unknown>>();
+/** One file's editor queue, so two blocks never write over each other. */
+const queues = new Map<string, Serial>();
 
 export class ProfileLayer {
   constructor(
@@ -74,12 +75,12 @@ export class ProfileLayer {
 
   private serial<T>(work: () => Promise<T>): Promise<T> {
     const key = path.resolve(this.file);
-    const next = (queues.get(key) ?? Promise.resolve()).then(work, work);
-    queues.set(
-      key,
-      next.catch(() => {}),
-    );
-    return next;
+    let queue = queues.get(key);
+    if (queue === undefined) {
+      queue = new Serial();
+      queues.set(key, queue);
+    }
+    return queue.run(work);
   }
 }
 

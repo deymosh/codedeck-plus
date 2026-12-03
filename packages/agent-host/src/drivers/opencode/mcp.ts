@@ -26,6 +26,7 @@
 import { readFile } from 'node:fs/promises';
 import type { OpenCodeClient } from '@opencode/client';
 import type { McpManager, McpState, SessionMcpState } from '../../sdk/driver';
+import { Serial } from '../../sdk/serial';
 import { mcpStatus, serverInfo, setupSecrets } from '../../sdk/mcp';
 import { redactSecrets } from '../../sdk/redact';
 import type { McpAction, McpServerAdd, McpServerInfo } from '../../sdk/types';
@@ -91,7 +92,7 @@ const entryPath = (file: ConfigFile, name: string): ConfigEdit['path'] => (file.
 
 export class OpenCodeMcp implements McpManager {
   /** One change at a time: each reads the files, then edits them. */
-  private queue: Promise<unknown> = Promise.resolve();
+  private readonly serial = new Serial();
 
   constructor(
     private readonly client: () => Promise<OpenCodeClient>,
@@ -99,11 +100,11 @@ export class OpenCodeMcp implements McpManager {
   ) {}
 
   list(): Promise<McpState> {
-    return this.serial(async () => this.state(await this.readable()));
+    return this.serial.run(async () => this.state(await this.readable()));
   }
 
   act(action: McpAction, servers: McpServerAdd[], names: string[]): Promise<McpState> {
-    return this.serial(async () => {
+    return this.serial.run(async () => {
       if (action === 'add') {
         // A refusal can quote the config it was handed — env, headers and
         // all. The setup's credential values are removed before it travels.
@@ -176,12 +177,6 @@ export class OpenCodeMcp implements McpManager {
     } catch (err) {
       throw new Error(redactSecrets(`OpenCode could not ${what}: ${reason(err)}`, secrets));
     }
-  }
-
-  private serial<T>(work: () => Promise<T>): Promise<T> {
-    const next = this.queue.then(work, work);
-    this.queue = next.catch(() => {});
-    return next;
   }
 
   /** What the files hold. A later file overrides an earlier one, as OpenCode

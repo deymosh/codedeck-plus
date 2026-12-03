@@ -18,11 +18,12 @@
  */
 import type { OpenCodeClient } from '@opencode/client';
 import type { PermissionRuleManager } from '../../sdk/driver';
+import { Serial } from '../../sdk/serial';
 import type { PermissionRule } from '../../sdk/types';
 
 export class OpenCodePermissionRules implements PermissionRuleManager {
   /** One change at a time: a removal reads the list, then writes it. */
-  private queue: Promise<unknown> = Promise.resolve();
+  private readonly serial = new Serial();
 
   constructor(
     private readonly client: () => Promise<OpenCodeClient>,
@@ -30,13 +31,13 @@ export class OpenCodePermissionRules implements PermissionRuleManager {
   ) {}
 
   list(): Promise<PermissionRule[]> {
-    return this.serial(async () => this.rules(await this.client()));
+    return this.serial.run(async () => this.rules(await this.client()));
   }
 
   /** Only rules OpenCode still has are removed: one already gone (revoked
    *  from another phone) is already what was asked for. */
   remove(ids: string[]): Promise<PermissionRule[]> {
-    return this.serial(async () => {
+    return this.serial.run(async () => {
       const client = await this.client();
       const present = new Set((await this.rules(client)).map((rule) => rule.id));
       for (const id of ids) {
@@ -81,12 +82,6 @@ export class OpenCodePermissionRules implements PermissionRuleManager {
     return perProject
       .flat()
       .sort((a, b) => a.project.localeCompare(b.project) || b.createdAt - a.createdAt);
-  }
-
-  private serial<T>(run: () => Promise<T>): Promise<T> {
-    const next = this.queue.then(run, run);
-    this.queue = next.catch(() => {});
-    return next;
   }
 }
 
