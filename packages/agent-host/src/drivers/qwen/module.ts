@@ -21,6 +21,7 @@ const explicitPath = (ctx: DriverEnv): string | undefined => ctx.env.CODEDECK_QW
 export const qwenModule: DriverModule = {
   id: 'qwen-code',
   label: 'Qwen Code',
+  settings: { path: 'CODEDECK_QWEN_PATH', home: 'CODEDECK_QWEN_HOME' },
   create(ctx) {
     const home = qwenHomeDir(ctx.lookupEnv);
     const qwenPath = explicitPath(ctx);

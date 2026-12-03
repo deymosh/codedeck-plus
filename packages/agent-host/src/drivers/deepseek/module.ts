@@ -17,6 +17,7 @@ const explicitPath = (ctx: DriverEnv): string | undefined => ctx.env.CODEDECK_DE
 export const deepSeekModule: DriverModule = {
   id: 'deepseek-harness',
   label: 'DeepSeek Harness',
+  settings: { path: 'CODEDECK_DEEPSEEK_PATH', home: 'CODEDECK_DEEPSEEK_HOME' },
   // The harness's endpoint and key are its driver's alone.
   claimEnv: takeDeepSeekEnv,
   create(ctx) {

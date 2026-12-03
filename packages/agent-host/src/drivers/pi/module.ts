@@ -16,6 +16,7 @@ const explicitPath = (ctx: DriverEnv): string | undefined => ctx.env.CODEDECK_PI
 export const piModule: DriverModule = {
   id: 'pi',
   label: 'Pi',
+  settings: { path: 'CODEDECK_PI_PATH', home: 'CODEDECK_PI_HOME' },
   create(ctx) {
     const home = piHomeDir(ctx.lookupEnv);
     const piPath = explicitPath(ctx);

@@ -13,7 +13,8 @@ import pkg from '../../package.json';
 import { agentCacheDir, registryUrl, withoutAgentBin } from '../install/agentInstall';
 import { Agents, type BaseEnv } from './agents';
 import { AgentHost, type HostIo } from './host';
-import { selectModules } from './modules';
+import { DRIVER_MODULES, selectModules } from './modules';
+import { withAgentSettings } from './settings';
 
 /** Where the host writes: protocol frames, and diagnostics. */
 export interface HostStreams {
@@ -42,14 +43,17 @@ export function wire({ out, err }: HostStreams = { out: process.stdout, err: pro
   };
 }
 
-/** What every module is handed, from the host's environment. */
-export function driverEnv(env: NodeJS.ProcessEnv, log: (message: string) => void): BaseEnv {
+/** What every module is handed, from the host's environment with the
+ *  agents' settings from the bridge's config file in it. */
+export function driverEnv(hostEnv: NodeJS.ProcessEnv, log: (message: string) => void): BaseEnv {
+  const env = withAgentSettings(hostEnv, DRIVER_MODULES, log);
   const cacheDir = agentCacheDir(env);
   return { env, lookupEnv: withoutAgentBin(env, cacheDir), cacheDir, registry: registryUrl(env), log };
 }
 
 /** Load the drivers the environment selects, and build the host over them. */
 export async function startHost(io: HostIo, env: NodeJS.ProcessEnv = process.env): Promise<AgentHost> {
-  const agents = await Agents.load(selectModules(env, io.log), driverEnv(env, io.log));
+  const base = driverEnv(env, io.log);
+  const agents = await Agents.load(selectModules(base.env, io.log), base);
   return new AgentHost(agents, io, pkg.version);
 }
