@@ -24,6 +24,7 @@ use protocol::capabilities::PROTOCOL_VERSION;
     version = bridge_runtime::version(),
     about = "Run agent sessions on this machine and drive them from the CodeDeck phone app.",
     after_help = "Configuration: flags > CODEDECK_* environment > <home>/config.json > defaults.\n\
+                  Each agent's own settings (paths, an OpenCode server): config.json's \"agents\" or the agent's CODEDECK_* variable.\n\
                   State: <home>/state.json (bridge key and pairings, owner-only)."
 )]
 struct Cli {
@@ -41,21 +42,9 @@ struct Cli {
     /// Workspace root sessions may run in, repeatable [env: CODEDECK_WORKSPACE_ROOTS] (default: the workspaces folder in --home)
     #[arg(long = "workspace", global = true)]
     workspaces: Vec<PathBuf>,
-    /// Path to the claude executable [env: CODEDECK_CLAUDE_PATH]
-    #[arg(long, global = true)]
-    claude_path: Option<String>,
     /// SOCKS5 proxy for all Nostr traffic (relays, Blossom), e.g. socks5h://127.0.0.1:9050 [env: CODEDECK_TOR_PROXY_URL]
     #[arg(long, global = true)]
     tor_proxy: Option<String>,
-    /// External OpenCode server [env: CODEDECK_OPENCODE_SERVER_URL]
-    #[arg(long, global = true)]
-    opencode_server_url: Option<String>,
-    /// Path to the opencode executable for the server the bridge starts [env: CODEDECK_OPENCODE_PATH]
-    #[arg(long, global = true)]
-    opencode_path: Option<String>,
-    /// Path to the DeepSeek Harness CLI — its `lib/bin.js`, or an executable of your own — instead of the runtime this build installs [env: CODEDECK_DEEPSEEK_PATH]
-    #[arg(long, global = true)]
-    deepseek_path: Option<String>,
     /// Path to the agent host bundle (main.js) [env: CODEDECK_AGENT_HOST]
     #[arg(long, global = true)]
     agent_host: Option<PathBuf>,
@@ -171,11 +160,7 @@ fn main() -> ExitCode {
         machine_name: cli.machine_name.clone(),
         relays: cli.relays.clone(),
         workspaces: cli.workspaces.clone(),
-        claude_path: cli.claude_path.clone(),
         tor_proxy: cli.tor_proxy.clone(),
-        opencode_server_url: cli.opencode_server_url.clone(),
-        opencode_path: cli.opencode_path.clone(),
-        deepseek_path: cli.deepseek_path.clone(),
         agent_host: cli.agent_host.clone(),
         service: cli.service,
         test_mode: cli.test_mode,

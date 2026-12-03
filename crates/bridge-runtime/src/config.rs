@@ -19,11 +19,7 @@ pub struct Flags {
     pub machine_name: Option<String>,
     pub relays: Vec<String>,
     pub workspaces: Vec<PathBuf>,
-    pub claude_path: Option<String>,
     pub tor_proxy: Option<String>,
-    pub opencode_server_url: Option<String>,
-    pub opencode_path: Option<String>,
-    pub deepseek_path: Option<String>,
     pub agent_host: Option<PathBuf>,
     pub service: bool,
     pub test_mode: bool,
@@ -42,13 +38,12 @@ struct FileConfig {
     machine_name: Option<String>,
     relays: Option<Vec<String>>,
     workspace_roots: Option<Vec<String>>,
-    claude_path: Option<String>,
     transcript_keep_last: Option<u64>,
     tor_proxy_url: Option<String>,
-    open_code_server_url: Option<String>,
-    open_code_path: Option<String>,
-    deepseek_path: Option<String>,
-    open_code_port: Option<u16>,
+    /// Each agent's own settings, by agent id (`{"opencode": {"port":
+    /// 4096}}`). The bridge knows no agent: the object goes to the agent
+    /// host unread, whose drivers name what they take.
+    agents: Option<serde_json::Map<String, Value>>,
     agent_host_path: Option<String>,
     node_path: Option<String>,
     direct: Option<FileDirect>,
@@ -493,22 +488,15 @@ pub fn load(flags: &Flags) -> Result<Config, String> {
             host_env.insert(key.to_string(), value);
         }
     };
-    put("CODEDECK_CLAUDE_PATH", flags.claude_path.clone().or_else(|| env("CODEDECK_CLAUDE_PATH")).or(file.claude_path));
-    put(
-        "CODEDECK_OPENCODE_SERVER_URL",
-        flags.opencode_server_url.clone().or_else(|| env("CODEDECK_OPENCODE_SERVER_URL")).or(file.open_code_server_url),
-    );
-    put("CODEDECK_OPENCODE_PATH", flags.opencode_path.clone().or_else(|| env("CODEDECK_OPENCODE_PATH")).or(file.open_code_path));
-    put("CODEDECK_OPENCODE_PORT", env("CODEDECK_OPENCODE_PORT").or(file.open_code_port.map(|p| p.to_string())));
-    put("CODEDECK_DEEPSEEK_PATH", flags.deepseek_path.clone().or_else(|| env("CODEDECK_DEEPSEEK_PATH")).or(file.deepseek_path));
+    // The host turns each agent's settings into that agent's own variables,
+    // unless this environment (which it inherits) already sets them.
+    put("CODEDECK_AGENT_SETTINGS", file.agents.map(|agents| Value::Object(agents).to_string()));
     let test_mode = flags.test_mode || env_bool("CODEDECK_TEST_MODE").unwrap_or(false);
     put("CODEDECK_TEST_MODE", test_mode.then(|| "1".into()));
     put("CODEDECK_AGENT_HOST_DRIVERS", env("CODEDECK_AGENT_HOST_DRIVERS"));
-    // Agent binaries the host installs on demand live under the bridge's home,
-    // and so does the state of an agent that keeps its own (the harness's
-    // profiles, sessions and credentials).
+    // Agent binaries the host installs on demand live under the bridge's home;
+    // an agent that keeps state of its own keeps it beside them.
     put("CODEDECK_AGENT_CACHE", Some(home.join("agents").to_string_lossy().into_owned()));
-    put("CODEDECK_DEEPSEEK_HOME", Some(home.join("dsh").to_string_lossy().into_owned()));
 
     let direct = direct_config(flags, file.direct)?;
     let terminal = terminal_settings(flags, file.terminal);
@@ -733,13 +721,9 @@ mod tests {
             machine_name,
             relays,
             workspace_roots,
-            claude_path,
             transcript_keep_last,
             tor_proxy_url,
-            open_code_server_url,
-            open_code_path,
-            deepseek_path,
-            open_code_port,
+            agents,
             agent_host_path,
             node_path,
             direct,
@@ -751,13 +735,9 @@ mod tests {
             ("machineName", machine_name.is_some()),
             ("relays", relays.is_some()),
             ("workspaceRoots", workspace_roots.is_some()),
-            ("claudePath", claude_path.is_some()),
             ("transcriptKeepLast", transcript_keep_last.is_some()),
             ("torProxyUrl", tor_proxy_url.is_some()),
-            ("openCodeServerUrl", open_code_server_url.is_some()),
-            ("openCodePath", open_code_path.is_some()),
-            ("deepseekPath", deepseek_path.is_some()),
-            ("openCodePort", open_code_port.is_some()),
+            ("agents", agents.is_some()),
             ("agentHostPath", agent_host_path.is_some()),
             ("nodePath", node_path.is_some()),
         ];
@@ -933,6 +913,27 @@ mod tests {
         }
     }
 
+    /// The bridge knows no agent: the `agents` object reaches the host as it
+    /// is, and the per-agent keys it replaced load as unknown ones (no
+    /// migration), so nothing of theirs is passed on.
+    #[test]
+    fn the_agents_settings_go_to_the_host_unread() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("config.json"),
+            r#"{"agents":{"opencode":{"port":4096},"some-agent":{"path":"/x"}},"claudePath":"/old"}"#,
+        )
+        .unwrap();
+        let config = load(&Flags { home: Some(dir.path().into()), ..Default::default() }).unwrap();
+        let settings: Value = serde_json::from_str(&config.host_env["CODEDECK_AGENT_SETTINGS"]).unwrap();
+        assert_eq!(settings, serde_json::json!({"opencode": {"port": 4096}, "some-agent": {"path": "/x"}}));
+        assert!(!config.host_env.values().any(|v| v.contains("/old")), "{:?}", config.host_env);
+
+        let none = tempfile::tempdir().unwrap();
+        let config = load(&Flags { home: Some(none.path().into()), ..Default::default() }).unwrap();
+        assert!(!config.host_env.contains_key("CODEDECK_AGENT_SETTINGS"));
+    }
+
     const ALL: WebListeners = WebListeners { direct: true, onion: true };
 
     #[test]
@@ -974,7 +975,7 @@ mod tests {
         let changes = vec![
             ("machineName".to_string(), Some(Value::from("laptop"))),
             ("direct.endpoints".to_string(), Some(serde_json::json!(["wss://192.168.1.9:7447"]))),
-            ("claudePath".to_string(), Some(Value::from("/usr/bin/claude"))),
+            ("nodePath".to_string(), Some(Value::from("/usr/bin/node"))),
         ];
         write_web_settings(&path, &changes).unwrap();
         let written: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
@@ -982,12 +983,12 @@ mod tests {
         assert_eq!(written["direct"]["endpoints"][0], "wss://192.168.1.9:7447");
         assert_eq!(written["direct"]["listen"], "0.0.0.0:7447", "a key beside the changed one is kept");
         assert_eq!(written["keepMe"]["x"], 1, "an unknown key is kept");
-        assert_eq!(written["claudePath"], "/usr/bin/claude");
+        assert_eq!(written["nodePath"], "/usr/bin/node");
 
         // None clears: the key comes out, everything else stays.
-        write_web_settings(&path, &[("claudePath".to_string(), None)]).unwrap();
+        write_web_settings(&path, &[("nodePath".to_string(), None)]).unwrap();
         let written: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-        assert!(written.get("claudePath").is_none());
+        assert!(written.get("nodePath").is_none());
         assert_eq!(written["machineName"], "laptop");
 
         // A missing file starts from an empty object.
