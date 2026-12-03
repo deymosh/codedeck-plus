@@ -589,6 +589,7 @@ impl MachinesState {
             }
             p.installed = msg.installed.clone();
             p.marketplaces = msg.marketplaces.clone();
+            p.suggested_marketplace = msg.suggested_marketplace.clone();
             p.toggles = msg.toggles;
             p.install_hint = msg.install_hint.clone();
             p.install_note = msg.install_note.clone();
