@@ -337,6 +337,10 @@ pub struct PluginsMsg {
     pub installed: Vec<InstalledPlugin>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub marketplaces: Option<Vec<PluginMarketplace>>,
+    /// The marketplace the agent suggests starting from (its own, say),
+    /// offered while none is added: `add-marketplace` takes its `source`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggested_marketplace: Option<PluginMarketplace>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub toggles: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]

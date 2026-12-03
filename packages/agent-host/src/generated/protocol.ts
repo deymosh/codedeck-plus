@@ -372,6 +372,13 @@ export type AgentStyle_Deserialize = {
 	 *  the composer. A mode with none wears the client's own colours.
 	 */
 	modeColors?: { [key in string]: string },
+	/**
+	 *  A short tag for a model, by the model id a session reports
+	 *  (`claude-opus-5` → `O5`), for a header with room for a few
+	 *  characters. A model with none reads by its name in the agent's model
+	 *  list, else by its id.
+	 */
+	modelTags?: { [key in string]: string },
 };
 
 /**
@@ -424,6 +431,13 @@ export type AgentStyle_Serialize = {
 	 *  the composer. A mode with none wears the client's own colours.
 	 */
 	modeColors?: { [key in string]: string },
+	/**
+	 *  A short tag for a model, by the model id a session reports
+	 *  (`claude-opus-5` → `O5`), for a header with room for a few
+	 *  characters. A model with none reads by its name in the agent's model
+	 *  list, else by its id.
+	 */
+	modelTags?: { [key in string]: string },
 };
 
 /**
@@ -1448,6 +1462,7 @@ export type HostMessage_Deserialize =
 { kind: "plugins"; payload: {
 	installed: InstalledPlugin_Deserialize[],
 	marketplaces?: PluginMarketplace[] | null,
+	suggestedMarketplace?: PluginMarketplace | null,
 	toggles?: boolean,
 	available?: AvailablePlugin_Deserialize[] | null,
 	/**
@@ -1602,6 +1617,7 @@ export type HostMessage_Serialize =
 { kind: "plugins"; payload: {
 	installed: InstalledPlugin_Serialize[],
 	marketplaces?: PluginMarketplace[] | null,
+	suggestedMarketplace?: PluginMarketplace | null,
 	toggles?: boolean,
 	available?: AvailablePlugin_Serialize[] | null,
 	/**

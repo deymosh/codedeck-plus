@@ -360,7 +360,7 @@ fn commands_are_asked_of_the_agent_or_the_phone_is_told_why_not() {
 
 #[test]
 fn plugins_are_listed_and_changed_by_the_agent_host() {
-    use protocol::common::{InstalledPlugin, PluginAction};
+    use protocol::common::{InstalledPlugin, PluginAction, PluginMarketplace};
     let mut rig = Rig::new();
     rig.host_up();
     let plugin = InstalledPlugin {
@@ -371,9 +371,11 @@ fn plugins_are_listed_and_changed_by_the_agent_host() {
         description: None,
         enabled: true,
     };
+    let suggested = PluginMarketplace { name: "m".into(), source: "o/m".into() };
     let plugins = || HostMessage::Plugins {
         installed: vec![plugin.clone()],
         marketplaces: Some(vec![]),
+        suggested_marketplace: Some(suggested.clone()),
         toggles: true,
         available: None,
         install_hint: None,
@@ -385,7 +387,8 @@ fn plugins_are_listed_and_changed_by_the_agent_host() {
     let (id, msg) = rig.host_request(|m| matches!(m, BridgeMessage::ListPlugins { .. }));
     assert!(matches!(msg, BridgeMessage::ListPlugins { ref agent, available: true } if agent == "alpha"));
     rig.host_reply(&id, plugins());
-    assert!(rig.messages().iter().any(|m| matches!(m, BridgeToPhone::Plugins(p) if p.installed.len() == 1 && p.error.is_none())));
+    assert!(rig.messages().iter().any(|m| matches!(m, BridgeToPhone::Plugins(p)
+        if p.installed.len() == 1 && p.error.is_none() && p.suggested_marketplace.as_ref() == Some(&suggested))));
 
     // Done: acknowledged, then the new list for every phone.
     rig.send(json!({"v":12,"type":"plugin-action","agent":"alpha","action":"disable","target":" c@m "}));
@@ -394,7 +397,7 @@ fn plugins_are_listed_and_changed_by_the_agent_host() {
     rig.host_reply(&id, plugins());
     let msgs = rig.messages();
     let ack = msgs.iter().position(|m| matches!(m, BridgeToPhone::PluginAck(a) if a.success && a.target == "c@m"));
-    let list = msgs.iter().position(|m| matches!(m, BridgeToPhone::Plugins(_)));
+    let list = msgs.iter().position(|m| matches!(m, BridgeToPhone::Plugins(p) if p.suggested_marketplace.is_some()));
     assert!(ack.is_some() && ack < list, "{msgs:?}");
 
     // A marketplace change comes with what was done and the fresh catalog;
@@ -404,6 +407,7 @@ fn plugins_are_listed_and_changed_by_the_agent_host() {
     rig.host_reply(&id, HostMessage::Plugins {
         installed: vec![plugin.clone()],
         marketplaces: Some(vec![]),
+        suggested_marketplace: None,
         toggles: true,
         available: Some(vec![]),
         install_hint: None,
@@ -441,6 +445,7 @@ fn plugin_install_hint_and_note_reach_the_phone() {
     let reply = || HostMessage::Plugins {
         installed: vec![],
         marketplaces: None,
+        suggested_marketplace: None,
         toggles: false,
         available: None,
         install_hint: Some("npm package name".into()),

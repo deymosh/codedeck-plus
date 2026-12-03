@@ -664,6 +664,8 @@ pub enum HostMessage {
         installed: Vec<InstalledPlugin>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         marketplaces: Option<Vec<PluginMarketplace>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        suggested_marketplace: Option<PluginMarketplace>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         toggles: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -744,7 +746,7 @@ pub enum HostMessage {
     /// A notification: an agent's catalog entry changed — it is being
     /// installed, it was installed or removed, or the install failed. It
     /// replaces the entry `initialized` reported.
-    AgentChanged { agent: AgentInfo },
+    AgentChanged { agent: Box<AgentInfo> },
     /// A notification: no frame id, no reply.
     SessionEvent {
         session_id: String,
