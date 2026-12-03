@@ -122,7 +122,10 @@ look; an agent with no style looks like any other):
   two-tone logo;
 - `accent` (`#RRGGBB`), worn only by the agent's own marks — the spinner,
   the working word, the wordmark — and `modeColors`, a colour by mode id,
-  worn by the mark on the user's messages and by the mode in the composer.
+  worn by the mark on the user's messages and by the mode in the composer;
+- `modelTags`, a short tag by the model id a session reports
+  (`claude-opus-5` → `O5`) for the session header; a model without one
+  reads by its name in the agent's model list, else by its id.
 
 Colours that mean a state (running, waiting, failed) stay the phone's. The
 catalog rides every heartbeat and a style is about a kilobyte, so the
@@ -569,14 +572,17 @@ For agents with `supports.plugins`, a phone lists and changes the agent's
 plugins on the bridge's machine (all its sessions share them):
 
 - `plugins-request {agent, available?}` → `plugins {agent, installed[],
-  marketplaces?, toggles, available?, error?}`. `installed[]` is `{id, name,
+  marketplaces?, suggestedMarketplace?, toggles, available?, error?}`. `installed[]` is `{id, name,
   marketplace?, version?, description?, enabled}`; `available` (only when
   asked for) is what the known marketplaces offer and is not installed,
   `{id, name, marketplace, description?, installCount?}`. An agent without
   marketplaces — it installs plugins by package name — sends no
   `marketplaces`; `toggles` says whether a plugin can be switched off without
   uninstalling it. A list that could not be read comes empty, with `error`.
-  Such an agent may also write `installHint` and `installNote`, both optional
+  An agent with marketplaces may name `suggestedMarketplace {name, source}`,
+  the one to start from, which the phone offers while none is added
+  (`add-marketplace` takes its `source`).
+  An agent without them may also write `installHint` and `installNote`, both optional
   driver text carried unchanged, so the phone can word its install form
   without knowing which agent it is: `installHint` is what `install` takes,
   shown as the field's placeholder (e.g. "npm package name"), and
@@ -1021,7 +1027,7 @@ The bridge's ids are `b1, b2, …`; the host's are `h1, h2, …`.
 | `get-usage {sessionId}` | `usage {usage?}`: plan limits, the session's cost, and `context?` — what fills its window (`usedTokens`, `windowTokens`, `categories[{name, tokens, kind: used\|free\|buffer\|deferred}]`, `groups[{name, tokens, items[{name, tokens}]}]`) when the agent can say |
 | `list-commands {sessionId}` | `commands {commands}` |
 | `list-personas {agent, sessionId?}` | `personas {personas}`: the session's, or without one the machine-wide ones |
-| `list-plugins {agent, available?}` | `plugins {installed, marketplaces?, toggles, installHint?, installNote?, available?}`: an agent without marketplaces may write `installHint` (what `install` takes, as the form's placeholder) and `installNote` (one sentence on where an install comes from and how a change reaches sessions) |
+| `list-plugins {agent, available?}` | `plugins {installed, marketplaces?, suggestedMarketplace?, toggles, installHint?, installNote?, available?}`: an agent without marketplaces may write `installHint` (what `install` takes, as the form's placeholder) and `installNote` (one sentence on where an install comes from and how a change reaches sessions) |
 | `plugin-action {agent, action, target}` | `plugins {…}` once done (`available?` after a marketplace change, `installHint?`/`installNote?` as on `list-plugins`, `message?` saying what was done), or `error` with the agent's reason |
 | `list-mcp {agent}` | `mcp-servers {servers, toggles}` |
 | `mcp-action {agent, action, servers?, names?}` | `mcp-servers {…}` once done, or `error` with the agent's reason |
@@ -1114,8 +1120,11 @@ restart.
 3. Export a `DriverModule` (`src/sdk/module.ts`) from the folder's
    `module.ts`: the agent's id, how its driver is built from the
    environment, and its runtime (what the machine already has, and how to
-   install the pinned one). Add it to the list in `src/host/modules.ts`; it
-   is enabled through `CODEDECK_AGENT_HOST_DRIVERS`.
+   install the pinned one), and the `settings` it takes from the bridge
+   config's `agents.<id>` object, each by the environment variable the
+   driver reads (the host sets the variable from the file unless the
+   environment already does). Add it to the list in `src/host/modules.ts`;
+   it is enabled through `CODEDECK_AGENT_HOST_DRIVERS`.
    The host ships five: `drivers/opencode/`, `drivers/claude/`,
    `drivers/deepseek/`, `drivers/qwen/` (those two over the shared `acp/`
    machinery, which is what an ACP agent's driver reuses) and `drivers/pi/`

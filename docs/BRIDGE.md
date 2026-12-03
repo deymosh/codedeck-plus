@@ -211,9 +211,7 @@ you need.
 | `relays` | `CODEDECK_RELAYS` / `--relay` | Relay URLs (default: the CodeDeck relays) |
 | `workspaceRoots` | `CODEDECK_WORKSPACE_ROOTS` / `--workspace` | Directories sessions may run in (default: `workspaces/` in the bridge home, created on start; pass `--workspace .` to serve the working directory) |
 | `torProxyUrl` | `CODEDECK_TOR_PROXY_URL` / `--tor-proxy` | SOCKS5 proxy (e.g. `socks5h://127.0.0.1:9050`) for the relay connections |
-| `claudePath` | `CODEDECK_CLAUDE_PATH` / `--claude-path` | A specific `claude` binary instead of the bundled one |
-| `openCodeServerUrl`, `openCodePath`, `openCodePort` | `CODEDECK_OPENCODE_*` | The OpenCode server: an external one, or how the bridge runs its own — see [`OPENCODE.md`](OPENCODE.md) |
-| `deepseekPath` | `CODEDECK_DEEPSEEK_PATH` / `--deepseek-path` | A DeepSeek Harness CLI to run instead of the one this build installs — see [`DEEPSEEK.md`](DEEPSEEK.md) |
+| `agents` | each setting's own variable (below) | Each agent's own settings, by agent id — see [Agent settings](#agent-settings) |
 | `transcriptKeepLast` | `CODEDECK_TRANSCRIPT_KEEP_LAST` | Entries kept per session transcript (default 5000; 0 keeps all) |
 | `agentHostPath`, `nodePath` | `CODEDECK_AGENT_HOST` / `--agent-host`, `CODEDECK_NODE_PATH` | Where the agent host and Node are (defaults: `agent-host/` beside the binary; the `node` beside the binary, else `node` on `PATH`) |
 | `direct.listen` | `CODEDECK_DIRECT_LISTEN` / `--direct-listen` | Serve phones directly over `wss://` on this `ip:port` (e.g. `0.0.0.0:7447`); off by default |
@@ -222,6 +220,31 @@ you need.
 | `terminal.enabled` | `CODEDECK_TERMINAL` / `--terminal` | Run terminals on this bridge — see [Terminal](#terminal) (default: off) |
 | `terminal.relays`, `terminal.idleMinutes`, `terminal.maxTerminals`, `terminal.command` | — | Whether a terminal may open over a relay, how long an unattended one lives (default 60, up to 1440 minutes, 0 keeps it), how many run at once (default 4), and a fixed program to run instead of the user's shell |
 | `audit.maxDays`, `audit.maxBytes`, `audit.syslog` | — | Terminal recording retention (default 90 days / 1 GiB, 0 = no limit) and whether each audit line is also copied to the system log (default: off) |
+
+### Agent settings
+
+What one agent alone takes — where its CLI is, an OpenCode server — goes in
+`config.json`'s `agents` object, by agent id, or in that setting's own
+environment variable, which wins over the file:
+
+```json
+"agents": {
+  "opencode": { "serverUrl": "http://127.0.0.1:4096" },
+  "deepseek-harness": { "path": "/usr/local/lib/node_modules/@deepseek-ai/dsh/lib/bin.js" }
+}
+```
+
+| agent | setting | variable | meaning |
+|---|---|---|---|
+| `claude-code` | `path` | `CODEDECK_CLAUDE_PATH` | A `claude` binary instead of the bundled one |
+| `opencode` | `serverUrl`, `path`, `port` | `CODEDECK_OPENCODE_SERVER_URL`, `_PATH`, `_PORT` | An external server, or how the bridge runs its own — see [`OPENCODE.md`](OPENCODE.md) |
+| `deepseek-harness` | `path`, `home` | `CODEDECK_DEEPSEEK_PATH`, `_HOME` | A harness CLI of your own; its state directory (default `<home>/dsh`) — see [`DEEPSEEK.md`](DEEPSEEK.md) |
+| `qwen-code` | `path`, `home` | `CODEDECK_QWEN_PATH`, `_HOME` | A Qwen Code CLI of your own; `$QWEN_HOME` — see [`QWEN.md`](QWEN.md) |
+| `pi` | `path`, `home` | `CODEDECK_PI_PATH`, `_HOME` | A Pi CLI of your own; its agent directory — see [`PI.md`](PI.md) |
+
+The bridge knows no agent: it hands the object to the agent host unread, and
+each driver names the settings it takes. One it does not take — a typo, an
+agent this build lacks — is named in the bridge log and ignored.
 
 When a Tor proxy is set, all Nostr traffic goes through it: relay
 connections and file downloads from a Blossom server (loopback endpoints
