@@ -156,6 +156,25 @@ fn created_at_strictly_increases_within_a_second() {
     assert!(b > a);
 }
 
+/// Only a heartbeat needs a later date than the last one (it replaces it on
+/// the relay). Anything else stays on the clock however many go out in a
+/// second: a date run ahead is refused by relays that cap how far in the
+/// future an event may be, and moves the phone's stored-event cursor past
+/// what a restarted bridge will date its next responses.
+#[test]
+fn a_burst_of_messages_keeps_its_dates_on_the_clock() {
+    let (phone, other) = (generate_keypair(), generate_keypair());
+    let mut f = EventFactory::new(generate_keypair());
+    for seq in 1..=50 {
+        let ev = f.events(&BridgeToPhone::Output(output("s", seq, &["a"])), &to(&phone.pubkey_hex), 1000).unwrap();
+        assert_eq!(ev[0].created_at, 1000);
+    }
+    // One client's heartbeats do not move another's.
+    let a = f.events(&heartbeat(), &to(&phone.pubkey_hex), 1000).unwrap()[0].created_at;
+    let b = f.events(&heartbeat(), &to(&other.pubkey_hex), 1000).unwrap()[0].created_at;
+    assert_eq!((a, b), (1000, 1000));
+}
+
 fn output(session: &str, seq: u64, texts: &[&str]) -> OutputMsg {
     OutputMsg {
         session_id: session.into(),
