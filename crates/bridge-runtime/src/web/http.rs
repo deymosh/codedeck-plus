@@ -231,17 +231,10 @@ pub async fn redirect_to_https<S: AsyncRead + AsyncWrite + Unpin>(mut stream: S,
     };
     let path = request.path.filter(|p| p.starts_with('/') && !p.starts_with("//")).unwrap_or("/");
     let reply = match host.filter(|h| host_allowed(h, &web.hosts)) {
-        Some(host) => format!("HTTP/1.1 301 Moved Permanently
-Location: https://{host}{path}
-Content-Length: 0
-Connection: close
-
-"),
-        None => "HTTP/1.1 400 Bad Request
-Content-Length: 0
-Connection: close
-
-".to_string(),
+        Some(host) => {
+            format!("HTTP/1.1 301 Moved Permanently\r\nLocation: https://{host}{path}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        }
+        None => "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string(),
     };
     let _ = stream.write_all(reply.as_bytes()).await;
     let _ = stream.shutdown().await;

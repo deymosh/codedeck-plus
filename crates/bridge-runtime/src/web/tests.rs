@@ -602,3 +602,32 @@ fn a_config_set_with_a_bad_value_is_refused() {
         assert_eq!(web.page_request(&request.to_string(), "npub1owner").0, 400, "{key}");
     }
 }
+
+/// What a plain-HTTP request with `head` is answered on the TLS port.
+async fn redirected(web: &Web, head: &str) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let (mut browser, server) = tokio::io::duplex(4096);
+    browser.write_all(head.as_bytes()).await.unwrap();
+    redirect_to_https(server, web).await;
+    let mut reply = String::new();
+    browser.read_to_string(&mut reply).await.unwrap();
+    reply
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn plain_http_is_redirected_to_the_same_page_over_https_with_crlf_lines() {
+    let (web, _, _dir) = web();
+    let reply = redirected(&web, &format!("GET /app.js?x=1 HTTP/1.1\r\nHost: {HOST}\r\n\r\n")).await;
+    // Every line ends in CRLF (RFC 9112): a bare LF is only tolerated, and a
+    // strict client or proxy reads the head as one line.
+    assert!(!reply.replace("\r\n", "").contains('\n'), "{reply:?}");
+    assert!(reply.starts_with("HTTP/1.1 301 Moved Permanently\r\n"), "{reply:?}");
+    assert!(reply.contains(&format!("\r\nLocation: https://{HOST}/app.js?x=1\r\n")), "{reply:?}");
+    assert!(reply.ends_with("\r\n\r\n"), "{reply:?}");
+
+    let elsewhere = redirected(&web, &format!("GET //evil.example/ HTTP/1.1\r\nHost: {HOST}\r\n\r\n")).await;
+    assert!(elsewhere.contains(&format!("\r\nLocation: https://{HOST}/\r\n")), "no open redirect: {elsewhere:?}");
+
+    let refused = redirected(&web, "GET / HTTP/1.1\r\nHost: evil.example\r\n\r\n").await;
+    assert!(refused.starts_with("HTTP/1.1 400 Bad Request\r\n") && !refused.contains("Location"), "{refused:?}");
+}
