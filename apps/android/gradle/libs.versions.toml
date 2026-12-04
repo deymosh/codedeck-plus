@@ -5,7 +5,7 @@ kotlin = "2.4.21"
 coreKtx = "1.19.1"
 lifecycle = "2.11.1"
 activityCompose = "1.13.0"
-composeBom = "2026.11.01"
+composeBom = "2026.12.00"
 coroutines = "1.11.0"
 # Decodes the JSON `crates/client-ffi`'s `views.rs` crosses for
 # the already-grouped transcript (`display_entries_json`) and the pending-
