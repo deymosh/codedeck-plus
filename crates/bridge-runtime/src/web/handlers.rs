@@ -10,10 +10,7 @@ use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncWrite};
 
 use super::http::{clean_agent, error_body, host_allowed, read_request, session_cookie, write_response, Request, Response};
-use super::{
-    Access, Browser, Web, APP_CSS, APP_JS, DOCK_JS, FAVICON_PNG, INDEX_HTML, MAX_PAGE_REQUESTS, PENDING_TTL_MS, REVERT_JS,
-    SESSION_TTL_MS, STEPS_JS,
-};
+use super::{Access, Browser, Web, MAX_PAGE_REQUESTS, PAGE_FILES, PENDING_TTL_MS, SESSION_TTL_MS};
 
 impl Web {
     /// The listeners in effect, from the config the page shows.
@@ -157,14 +154,13 @@ pub(super) fn route(request: &Request, peer: IpAddr, web: &Web) -> Response {
     }
     let browser = web.browser(request.cookie.as_deref());
     let now = web.now();
+    if let Some(&(_, content_type, body)) = PAGE_FILES.iter().find(|(path, ..)| *path == request.path) {
+        return match request.method.as_str() {
+            "GET" => Response::new(200, content_type, body),
+            _ => Response::error(405),
+        };
+    }
     match (request.method.as_str(), request.path.as_str()) {
-        ("GET", "/") => Response::new(200, "text/html; charset=utf-8", INDEX_HTML),
-        ("GET", "/app.js") => Response::new(200, "text/javascript; charset=utf-8", APP_JS),
-        ("GET", "/steps.js") => Response::new(200, "text/javascript; charset=utf-8", STEPS_JS),
-        ("GET", "/dock.js") => Response::new(200, "text/javascript; charset=utf-8", DOCK_JS),
-        ("GET", "/revert.js") => Response::new(200, "text/javascript; charset=utf-8", REVERT_JS),
-        ("GET", "/app.css") => Response::new(200, "text/css; charset=utf-8", APP_CSS),
-        ("GET", "/favicon.png") => Response::new(200, "image/png", FAVICON_PNG),
         ("GET", "/api/me") => Response::json(200, me_json(browser.as_ref().map(|(_, b)| b), &web.machine_npub, now)),
         ("POST", "/api/sign-in") => {
             let Some(key) = sign_in_key(&request.body) else { return Response::error(400) };
@@ -196,7 +192,7 @@ pub(super) fn route(request: &Request, peer: IpAddr, web: &Web) -> Response {
             response.set_cookie = Some(session_cookie("", 0));
             response
         }
-        (_, "/" | "/app.js" | "/steps.js" | "/dock.js" | "/revert.js" | "/app.css" | "/favicon.png" | "/api/me" | "/api/sign-in" | "/api/sign-in/qr.svg" | "/api/sign-out") => Response::error(405),
+        (_, "/api/me" | "/api/sign-in" | "/api/sign-in/qr.svg" | "/api/sign-out") => Response::error(405),
         _ => Response::error(404),
     }
 }
