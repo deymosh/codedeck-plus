@@ -115,12 +115,26 @@ const ID_LEN: usize = protocol::web::BROWSER_ID_LEN;
 const AGENT_MAX_CHARS: usize = 120;
 
 const INDEX_HTML: &str = include_str!("../web/index.html");
-const APP_JS: &str = include_str!("../web/app.js");
-const STEPS_JS: &str = include_str!("../web/steps.js");
-const DOCK_JS: &str = include_str!("../web/dock.js");
-const REVERT_JS: &str = include_str!("../web/revert.js");
-const APP_CSS: &str = include_str!("../web/app.css");
-const FAVICON_PNG: &[u8] = include_bytes!("../web/favicon.png");
+const JS: &str = "text/javascript; charset=utf-8";
+/// The page's own files, compiled in: path, content type, body. They are
+/// served before sign-in (the page is what signs in); index.html says the
+/// order its scripts run in.
+const PAGE_FILES: &[(&str, &str, &[u8])] = &[
+    ("/", "text/html; charset=utf-8", INDEX_HTML.as_bytes()),
+    ("/app.css", "text/css; charset=utf-8", include_bytes!("../web/app.css")),
+    ("/favicon.png", "image/png", include_bytes!("../web/favicon.png")),
+    ("/steps.js", JS, include_bytes!("../web/steps.js")),
+    ("/dock.js", JS, include_bytes!("../web/dock.js")),
+    ("/revert.js", JS, include_bytes!("../web/revert.js")),
+    ("/page.js", JS, include_bytes!("../web/page.js")),
+    ("/signin.js", JS, include_bytes!("../web/signin.js")),
+    ("/link.js", JS, include_bytes!("../web/link.js")),
+    ("/sessions.js", JS, include_bytes!("../web/sessions.js")),
+    ("/upload.js", JS, include_bytes!("../web/upload.js")),
+    ("/transcript.js", JS, include_bytes!("../web/transcript.js")),
+    ("/tabs.js", JS, include_bytes!("../web/tabs.js")),
+    ("/app.js", JS, include_bytes!("../web/app.js")),
+];
 
 /// Page requests served at once; past it a request is answered 503.
 const MAX_PAGE_REQUESTS: usize = 16;

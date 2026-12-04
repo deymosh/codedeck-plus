@@ -7,9 +7,20 @@
 <title>CodeDeck+ bridge</title>
 <link rel="icon" href="/favicon.png" type="image/png">
 <link rel="stylesheet" href="/app.css">
+<!-- Plain scripts sharing one global scope, run in this order: a statement
+     that runs at load may use only what an earlier script defined (a function
+     may call anything). steps, dock and revert hold logic with no DOM of its
+     own; app.js runs last and starts the page. -->
 <script src="/steps.js" defer></script>
 <script src="/dock.js" defer></script>
 <script src="/revert.js" defer></script>
+<script src="/page.js" defer></script>
+<script src="/signin.js" defer></script>
+<script src="/link.js" defer></script>
+<script src="/sessions.js" defer></script>
+<script src="/upload.js" defer></script>
+<script src="/transcript.js" defer></script>
+<script src="/tabs.js" defer></script>
 <script src="/app.js" defer></script>
 </head>
 <body>
