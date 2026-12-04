@@ -410,7 +410,7 @@ fn an_expired_keyless_or_corrupt_sessions_file_starts_empty() {
     let path = dir.path().join("web-sessions.json");
     let record = |public_key: Option<String>, expires: u64| {
         let mut r = serde_json::json!({
-            "key": "a".repeat(64), "by": "npub1x", "sinceMs": 1, "expiresMs": expires, "lastSeenMs": now_ms(),
+            "key": "a".repeat(64), "by": "npub1owner", "sinceMs": 1, "expiresMs": expires, "lastSeenMs": now_ms(),
             "peer": "192.168.1.5", "agent": "x",
         });
         if let Some(k) = public_key {
@@ -472,6 +472,41 @@ fn a_browser_whose_identity_is_no_longer_paired_reaches_nothing() {
     web.set_devices(&[phone("npub1someoneelse")]);
     assert_eq!(web.page_request(r#"{"type":"config"}"#, "npub1owner").0, 403);
     assert_eq!(web.stream_grant(&stream_head(&format!("https://{HOST}"), Some(&token))).err(), Some(401));
+}
+
+#[test]
+fn a_restored_browser_whose_identity_was_unpaired_is_signed_out_by_the_first_heartbeat() {
+    let dir = tempfile::tempdir().unwrap();
+    let (web, mut inputs) = page(dir.path(), Vec::new(), Box::new(now_ms));
+    let token = sign_in(&web, &mut inputs);
+    web.writer.flush();
+    drop(web);
+
+    // Restarted after the owner's phone was unpaired while the bridge was
+    // down: the record came back from disk.
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let config = ConfigView { path: dir.path().join("config.json"), fields: Vec::new() };
+    let again = Web::with_clock("npub1machine".into(), &[], tx, dir.path(), config, Box::new(now_ms));
+    let mut me = request("GET", "/api/me", HOST);
+    me.cookie = Some(token.clone());
+    let state = |web: &Web| serde_json::from_slice::<Value>(&route(&me, PEER, web).body).unwrap()["state"].clone();
+    // Until the engine hands over the paired set the page knows none, and
+    // an empty set must not sign anyone out.
+    assert_eq!(state(&again), "signed-in", "kept until the paired set is known");
+
+    again.set_devices(&[phone("npub1someoneelse")]);
+    assert_eq!(state(&again), "signed-out", "the page sees it must sign in again");
+    again.writer.flush();
+    let raw = std::fs::read_to_string(dir.path().join("web-sessions.json")).unwrap();
+    assert!(!raw.contains(&token_key(&token)), "and the record is gone from disk");
+}
+
+#[test]
+fn a_heartbeat_keeps_the_browsers_of_paired_identities() {
+    let (web, mut inputs, _dir) = web();
+    let token = sign_in(&web, &mut inputs);
+    web.set_devices(&[phone("npub1someoneelse"), phone("npub1owner")]);
+    assert!(web.still_signed_in(&token_key(&token)));
 }
 
 #[test]

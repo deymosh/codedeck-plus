@@ -324,6 +324,14 @@ impl Web {
 
     /// The paired identities, refreshed alongside the heartbeat: what the
     /// devices API shows. Only what is not a secret goes in.
+    ///
+    /// Every call carries the engine's whole paired set (it loads it before
+    /// emitting anything), so a browser whose identity is not in it is
+    /// signed out here: one restored from disk after its phone was unpaired
+    /// while the bridge was down saw no unpair effect, and would otherwise
+    /// read as signed in, yet be refused everything, until its sign-in
+    /// lapsed. The page's own empty set before the first call signs no one
+    /// out — nothing is swept until this runs.
     pub fn set_devices(&self, phones: &[PairedPhone]) {
         let devices = phones
             .iter()
@@ -339,5 +347,18 @@ impl Web {
             })
             .collect();
         *self.devices.borrow_mut() = devices;
+        let unpaired: Vec<String> = self
+            .browsers
+            .borrow()
+            .iter()
+            .filter(|(_, b)| matches!(&b.access, Access::SignedIn { by, .. } if !self.is_paired(by)))
+            .map(|(key, _)| key.clone())
+            .collect();
+        if !unpaired.is_empty() {
+            log::info!("[Web] {} browser(s) signed out: the identity that let them in is no longer paired", unpaired.len());
+        }
+        for key in unpaired {
+            self.sign_out(&key);
+        }
     }
 }

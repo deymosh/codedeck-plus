@@ -322,7 +322,8 @@ anything, or 30 days after its sign-in, end it. Signed-in browsers survive a
 restart: they are kept in `<home>/web-sessions.json` with their public key,
 keyed by the cookie's SHA-256, so the file holds no token a copy could be
 replayed from. Signing out, revoking one from the page or the phone, or
-unpairing the phone that let it in, ends it at once. A pending sign-in is
+unpairing the phone that let it in, ends it at once — an `unpair` run with
+the bridge stopped, when the bridge next starts. A pending sign-in is
 never written. [`WEB-CLIENT.md`](WEB-CLIENT.md) is the whole design: the
 threat model, the stream, what a browser may send.
 
