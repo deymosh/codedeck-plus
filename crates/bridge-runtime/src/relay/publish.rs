@@ -27,6 +27,18 @@ impl Quiet {
             }
         }
     }
+
+    /// Hold every publish until `until`, unless one is already held longer:
+    /// a publish refused for the first time asks for the shortest wait, and
+    /// must not cut short the longer one another publish has worked up to.
+    pub(super) fn hold(&self, until: tokio::time::Instant) {
+        self.0.set(Some(self.0.get().map_or(until, |held| held.max(until))));
+    }
+
+    #[cfg(test)]
+    pub(super) fn until(&self) -> Option<tokio::time::Instant> {
+        self.0.get()
+    }
 }
 
 /// Whether every relay refused because it gets too much from this bridge.
@@ -63,7 +75,7 @@ pub(super) async fn publish(transport: &WsTransport, event: &SignedEvent, quiet:
             return result.verdict.is_delivered();
         }
         log::warn!("[Relays] Rate-limited; holding publishes for {}s", wait.as_secs());
-        quiet.0.set(Some(tokio::time::Instant::now() + wait));
+        quiet.hold(tokio::time::Instant::now() + wait);
         wait = (wait * 2).min(RATE_LIMIT_MAX_WAIT);
     }
     false

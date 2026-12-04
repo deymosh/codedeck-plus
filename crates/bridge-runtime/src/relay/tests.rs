@@ -9,7 +9,7 @@ use protocol::recipients::{self, fragment_d};
 
 use super::coalesce::{absorb_partial, absorb_run, completed, superseded, RUN_MAX_BYTES};
 use super::flight::{lane_of, Flight, Sent};
-use super::publish::rate_limited;
+use super::publish::{rate_limited, Quiet};
 use super::terminal::{TerminalPace, TERMINAL_FLUSH, TERMINAL_PENDING_MAX_BYTES};
 use super::*;
 
@@ -415,6 +415,19 @@ fn only_a_refusal_for_too_many_holds_publishes_off() {
     assert!(rate_limited(&refused("rate-limited: slow down")));
     assert!(!rate_limited(&refused("blocked: not on the list")));
     assert!(!rate_limited(&PublishResult { verdict: PublishVerdict::Accepted, detail: None }));
+}
+
+#[test]
+fn a_short_hold_off_does_not_cut_a_longer_one_short() {
+    let quiet = Quiet::default();
+    let now = tokio::time::Instant::now();
+    let long = now + std::time::Duration::from_secs(16);
+    quiet.hold(long);
+    quiet.hold(now + std::time::Duration::from_secs(2));
+    assert_eq!(quiet.until(), Some(long));
+    let longer = now + std::time::Duration::from_secs(30);
+    quiet.hold(longer);
+    assert_eq!(quiet.until(), Some(longer));
 }
 
 /// Text that does not compress: it stays past what one event holds.
