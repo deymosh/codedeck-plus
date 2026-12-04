@@ -647,3 +647,18 @@ async fn plain_http_is_redirected_to_the_same_page_over_https_with_crlf_lines() 
         assert!(refused.starts_with("HTTP/1.1 400 Bad Request\r\n") && !refused.contains("Location"), "{host}: {refused:?}");
     }
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_request_past_the_page_limit_is_answered_service_unavailable() {
+    use tokio::io::AsyncReadExt;
+    let (web, _, _dir) = web();
+    web.serving.set(MAX_PAGE_REQUESTS);
+    let (mut browser, server) = tokio::io::duplex(4096);
+    let head = format!("GET / HTTP/1.1\r\nHost: {HOST}\r\n\r\n");
+    serve(head.as_bytes(), server, PEER, &web).await;
+    let mut reply = String::new();
+    browser.read_to_string(&mut reply).await.unwrap();
+    assert!(reply.starts_with("HTTP/1.1 503 Service Unavailable\r\n"), "{reply:?}");
+    assert!(reply.ends_with(r#"{"error":"Service Unavailable"}"#), "{reply:?}");
+    assert_eq!(web.serving.get(), MAX_PAGE_REQUESTS, "a turned-away request takes no slot");
+}
