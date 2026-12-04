@@ -62,7 +62,7 @@ import androidx.compose.ui.graphics.Color
  * part of the sheet.
  */
 internal data class SessionOptions(
-    /** The current model as the chip names it ([listedModelName] or [modelLabel]); null when unknown. */
+    /** The current model as the chip names it ([modelLabel]); null when unknown. */
     val modelName: String?,
     val model: String?,
     /** The models the session can switch to: its provider profile's, else its agent's. */

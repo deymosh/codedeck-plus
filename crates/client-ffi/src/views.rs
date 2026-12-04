@@ -533,6 +533,8 @@ pub struct UniffiAgentStyle {
     pub accent: Option<u32>,
     /// Colour by mode id.
     pub mode_colors: HashMap<String, u32>,
+    /// A short tag for the session header, by model id.
+    pub model_tags: HashMap<String, String>,
 }
 
 /// How the user's own message is drawn.
@@ -579,6 +581,7 @@ pub fn to_uniffi_agent_style(s: &AgentStyle) -> UniffiAgentStyle {
         wordmark_split: s.wordmark_split,
         accent: s.accent.as_deref().and_then(argb),
         mode_colors: s.mode_colors.iter().filter_map(|(k, v)| Some((k.clone(), argb(v)?))).collect(),
+        model_tags: s.model_tags.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
     }
 }
 
@@ -771,6 +774,10 @@ pub struct UniffiAgentPlugins {
     pub installed: Vec<UniffiInstalledPlugin>,
     /// `None`: plugins are installed by package name, from no marketplace.
     pub marketplaces: Option<Vec<UniffiPluginMarketplace>>,
+    /// The marketplace the agent suggests starting from, offered while none
+    /// is added: `add-marketplace` takes its `source`.
+    #[uniffi(default = None)]
+    pub suggested_marketplace: Option<UniffiPluginMarketplace>,
     /// A plugin can be switched off without uninstalling it.
     pub toggles: bool,
     /// What the install field takes, as its placeholder, for an agent without
@@ -812,6 +819,10 @@ fn to_uniffi_agent_plugins(agent: &str, p: &AgentPlugins) -> UniffiAgentPlugins 
                 .map(|m| UniffiPluginMarketplace { name: m.name.clone(), source: m.source.clone() })
                 .collect()
         }),
+        suggested_marketplace: p
+            .suggested_marketplace
+            .as_ref()
+            .map(|m| UniffiPluginMarketplace { name: m.name.clone(), source: m.source.clone() }),
         toggles: p.toggles,
         install_hint: p.install_hint.clone(),
         install_note: p.install_note.clone(),
@@ -2051,6 +2062,7 @@ mod tests {
             "userMessage": { "shape": "card" },
             "accent": "#D77757",
             "modeColors": { "ask": "#5c9cf5", "plan": "purple", "yolo": "#12345" },
+            "modelTags": { "claude-opus-5": "O5" },
         }))
         .unwrap();
         let s = to_uniffi_agent_style(&style);
@@ -2059,6 +2071,7 @@ mod tests {
         assert_eq!(s.user_message, UniffiUserMessageShape::Bubble, "a shape this build does not know");
         assert_eq!(s.accent, Some(0xFFD7_7757));
         assert_eq!(s.mode_colors, HashMap::from([("ask".to_string(), 0xFF5C_9CF5)]), "bad colours are none");
+        assert_eq!(s.model_tags, HashMap::from([("claude-opus-5".to_string(), "O5".to_string())]));
 
         let still: AgentStyle = serde_json::from_value(json!({ "spinner": { "frames": [], "intervalMs": 80 } })).unwrap();
         assert!(to_uniffi_agent_style(&still).spinner_frames.is_empty(), "no frames: the client's own spinner");

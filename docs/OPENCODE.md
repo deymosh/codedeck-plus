@@ -19,16 +19,15 @@ Run `opencode serve` yourself (on the same machine, another machine, or
 wherever), and tell the bridge its URL:
 
 ```bash
-codedeck-bridge run --opencode-server-url http://127.0.0.1:4096
-# or: CODEDECK_OPENCODE_SERVER_URL=http://127.0.0.1:4096 codedeck-bridge run
-# or in config.json: { "openCodeServerUrl": "http://127.0.0.1:4096" }
+CODEDECK_OPENCODE_SERVER_URL=http://127.0.0.1:4096 codedeck-bridge run
+# or in config.json: { "agents": { "opencode": { "serverUrl": "http://127.0.0.1:4096" } } }
 ```
 
 This is the right choice when you already run OpenCode for other purposes
 (e.g. driving its own TUI), or when the bridge and the OpenCode server live on
 different machines. Precedence is the same as every other bridge setting:
-`--opencode-server-url` flag > `CODEDECK_OPENCODE_SERVER_URL` env >
-`openCodeServerUrl` in `config.json`.
+`CODEDECK_OPENCODE_SERVER_URL` env > `agents.opencode.serverUrl` in
+`config.json` (see [Agent settings](BRIDGE.md#agent-settings)).
 
 ## Mode 2 — let the bridge manage its own OpenCode server (the default)
 
@@ -40,7 +39,7 @@ deploy) or as a plain local process on a machine you control.
 
 Settings for this mode:
 
-- `--opencode-path <path>` / `CODEDECK_OPENCODE_PATH` / `"openCodePath"` —
+- `CODEDECK_OPENCODE_PATH` / `agents.opencode.path` —
   explicit path to the `opencode` binary. Otherwise the agent host looks for
   it on `PATH` and in a few well-known global-install locations (mirroring
   how it resolves `claude`), and when there is none it **installs it**: the
@@ -48,8 +47,8 @@ Settings for this mode:
   variant on x64, which needs no AVX2), downloaded in the background into
   `<home>/agents/`. The phone shows it as installing meanwhile, and new
   sessions start on it once it is ready.
-- `CODEDECK_OPENCODE_PORT` / `"openCodePort"` (env/config-file only, no flag —
-  a rarely hand-typed knob) — fixes the port instead of leaving the choice to
+- `CODEDECK_OPENCODE_PORT` / `agents.opencode.port` — fixes the port
+  instead of leaving the choice to
   OpenCode (which takes 4096 when it is free). Useful if you also want to
   point OpenCode's own TUI at the same running instance for debugging.
 

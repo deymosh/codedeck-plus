@@ -9,18 +9,13 @@
  *
  * Configuration is the environment the bridge passes down:
  *   CODEDECK_AGENT_HOST_DRIVERS   comma-separated drivers to load
- *                                 (default `claude-code,opencode,deepseek-harness`;
- *                                 `fake` for tests)
- *   CODEDECK_CLAUDE_PATH          the `claude` executable
+ *                                 (default: every agent; `fake` for tests)
+ *   CODEDECK_AGENT_SETTINGS       the bridge config's `agents` object, unread by
+ *                                 the bridge: each agent's settings, which its
+ *                                 module maps onto variables of its own
+ *                                 (`CODEDECK_CLAUDE_PATH`, …; each module's
+ *                                 `settings`) — one already set wins
  *   CODEDECK_TEST_MODE=1          Claude Code sessions answer canned /test-* commands
- *   CODEDECK_OPENCODE_SERVER_URL  an OpenCode server to use; unset = the
- *                                 driver starts and manages its own, with
- *   CODEDECK_OPENCODE_PATH, CODEDECK_OPENCODE_PORT
- *   CODEDECK_DEEPSEEK_PATH        the DeepSeek Harness CLI to run (its
- *                                 `lib/bin.js`, or an executable of your own);
- *                                 unset = the runtime this build pins
- *   CODEDECK_DEEPSEEK_HOME        `$DSH_HOME`, the harness's state root
- *                                 (the bridge passes `<home>/dsh`)
  *   CODEDECK_AGENT_CACHE          where the agents CodeDeck installs live (the
  *                                 bridge passes `<home>/agents`; `bin/` in it
  *                                 links each binary under a stable name)

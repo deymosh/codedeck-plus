@@ -327,6 +327,10 @@ pub struct AgentPlugins {
     /// marketplace.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub marketplaces: Option<Vec<PluginMarketplace>>,
+    /// The marketplace the agent suggests starting from, offered while none
+    /// is added.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggested_marketplace: Option<PluginMarketplace>,
     /// A plugin can be switched off without uninstalling it.
     #[serde(default)]
     pub toggles: bool,

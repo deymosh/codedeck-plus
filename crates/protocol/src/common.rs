@@ -731,6 +731,12 @@ pub struct AgentStyle {
     /// the composer. A mode with none wears the client's own colours.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub mode_colors: BTreeMap<String, String>,
+    /// A short tag for a model, by the model id a session reports
+    /// (`claude-opus-5` → `O5`), for a header with room for a few
+    /// characters. A model with none reads by its name in the agent's model
+    /// list, else by its id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub model_tags: BTreeMap<String, String>,
 }
 
 impl AgentStyle {

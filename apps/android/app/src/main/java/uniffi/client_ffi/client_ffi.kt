@@ -5322,6 +5322,12 @@ data class UniffiAgentPlugins (
     var `marketplaces`: List<UniffiPluginMarketplace>?
     , 
     /**
+     * The marketplace the agent suggests starting from, offered while none
+     * is added: `add-marketplace` takes its `source`.
+     */
+    var `suggestedMarketplace`: UniffiPluginMarketplace? = null 
+    , 
+    /**
      * A plugin can be switched off without uninstalling it.
      */
     var `toggles`: kotlin.Boolean
@@ -5380,6 +5386,7 @@ public object FfiConverterTypeUniffiAgentPlugins: FfiConverterRustBuffer<UniffiA
             FfiConverterString.read(buf),
             FfiConverterSequenceTypeUniffiInstalledPlugin.read(buf),
             FfiConverterOptionalSequenceTypeUniffiPluginMarketplace.read(buf),
+            FfiConverterOptionalTypeUniffiPluginMarketplace.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
@@ -5395,6 +5402,7 @@ public object FfiConverterTypeUniffiAgentPlugins: FfiConverterRustBuffer<UniffiA
             FfiConverterString.allocationSize(value.`agent`) +
             FfiConverterSequenceTypeUniffiInstalledPlugin.allocationSize(value.`installed`) +
             FfiConverterOptionalSequenceTypeUniffiPluginMarketplace.allocationSize(value.`marketplaces`) +
+            FfiConverterOptionalTypeUniffiPluginMarketplace.allocationSize(value.`suggestedMarketplace`) +
             FfiConverterBoolean.allocationSize(value.`toggles`) +
             FfiConverterOptionalString.allocationSize(value.`installHint`) +
             FfiConverterOptionalString.allocationSize(value.`installNote`) +
@@ -5409,6 +5417,7 @@ public object FfiConverterTypeUniffiAgentPlugins: FfiConverterRustBuffer<UniffiA
             FfiConverterString.write(value.`agent`, buf)
             FfiConverterSequenceTypeUniffiInstalledPlugin.write(value.`installed`, buf)
             FfiConverterOptionalSequenceTypeUniffiPluginMarketplace.write(value.`marketplaces`, buf)
+            FfiConverterOptionalTypeUniffiPluginMarketplace.write(value.`suggestedMarketplace`, buf)
             FfiConverterBoolean.write(value.`toggles`, buf)
             FfiConverterOptionalString.write(value.`installHint`, buf)
             FfiConverterOptionalString.write(value.`installNote`, buf)
@@ -5471,6 +5480,11 @@ data class UniffiAgentStyle (
      * Colour by mode id.
      */
     var `modeColors`: Map<kotlin.String, kotlin.UInt>
+    , 
+    /**
+     * A short tag for the session header, by model id.
+     */
+    var `modelTags`: Map<kotlin.String, kotlin.String>
     
 ){
     
@@ -5498,6 +5512,7 @@ public object FfiConverterTypeUniffiAgentStyle: FfiConverterRustBuffer<UniffiAge
             FfiConverterUShort.read(buf),
             FfiConverterOptionalUInt.read(buf),
             FfiConverterMapStringUInt.read(buf),
+            FfiConverterMapStringString.read(buf),
         )
     }
 
@@ -5512,7 +5527,8 @@ public object FfiConverterTypeUniffiAgentStyle: FfiConverterRustBuffer<UniffiAge
             FfiConverterSequenceString.allocationSize(value.`wordmark`) +
             FfiConverterUShort.allocationSize(value.`wordmarkSplit`) +
             FfiConverterOptionalUInt.allocationSize(value.`accent`) +
-            FfiConverterMapStringUInt.allocationSize(value.`modeColors`)
+            FfiConverterMapStringUInt.allocationSize(value.`modeColors`) +
+            FfiConverterMapStringString.allocationSize(value.`modelTags`)
     )
 
     override fun write(value: UniffiAgentStyle, buf: ByteBuffer) {
@@ -5527,6 +5543,7 @@ public object FfiConverterTypeUniffiAgentStyle: FfiConverterRustBuffer<UniffiAge
             FfiConverterUShort.write(value.`wordmarkSplit`, buf)
             FfiConverterOptionalUInt.write(value.`accent`, buf)
             FfiConverterMapStringUInt.write(value.`modeColors`, buf)
+            FfiConverterMapStringString.write(value.`modelTags`, buf)
     }
 }
 
@@ -13421,6 +13438,38 @@ public object FfiConverterOptionalTypeUniffiPluginFailure: FfiConverterRustBuffe
         } else {
             buf.put(1)
             FfiConverterTypeUniffiPluginFailure.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeUniffiPluginMarketplace: FfiConverterRustBuffer<UniffiPluginMarketplace?> {
+    override fun read(buf: ByteBuffer): UniffiPluginMarketplace? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeUniffiPluginMarketplace.read(buf)
+    }
+
+    override fun allocationSize(value: UniffiPluginMarketplace?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeUniffiPluginMarketplace.allocationSize(value)
+        }
+    }
+
+    override fun write(value: UniffiPluginMarketplace?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeUniffiPluginMarketplace.write(value, buf)
         }
     }
 }

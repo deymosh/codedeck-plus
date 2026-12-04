@@ -16,6 +16,7 @@
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import type { McpManager, McpState } from '../../sdk/driver';
+import { Serial } from '../../sdk/serial';
 import { serverInfo } from '../../sdk/mcp';
 import type { McpAction, McpServerAdd, McpServerInfo } from '../../sdk/types';
 
@@ -101,7 +102,7 @@ export function applyPiMcp(
 /** Pi's `mcp.json`, every edit waiting for the one before it: two
  *  overlapping rewrites of one file would keep only the last. */
 export class PiMcp implements McpManager {
-  private queue: Promise<unknown> = Promise.resolve();
+  private readonly serial = new Serial();
   private changes = 0;
 
   /** How many changes this manager has made: a session that recorded fewer
@@ -116,11 +117,11 @@ export class PiMcp implements McpManager {
   ) {}
 
   async list(): Promise<McpState> {
-    return { servers: piServers(await this.serial(() => this.read())), toggles: true };
+    return { servers: piServers(await this.serial.run(() => this.read())), toggles: true };
   }
 
   async act(action: McpAction, servers: McpServerAdd[], names: string[]): Promise<McpState> {
-    const next = await this.serial(async () => {
+    const next = await this.serial.run(async () => {
       const existing = await this.read();
       const edited = applyPiMcp(existing, action, servers, names);
       // A change that changes nothing (switching on a server that is on)
@@ -166,12 +167,6 @@ export class PiMcp implements McpManager {
       await rm(staged, { force: true });
       throw error;
     }
-  }
-
-  private serial<T>(work: () => Promise<T>): Promise<T> {
-    const next = this.queue.then(work, work);
-    this.queue = next.catch(() => {});
-    return next;
   }
 }
 

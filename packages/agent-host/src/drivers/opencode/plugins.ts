@@ -19,6 +19,7 @@
  */
 import type { OpenCodeClient } from '@opencode/client';
 import type { PluginManager, PluginState } from '../../sdk/driver';
+import { Serial } from '../../sdk/serial';
 import type { InstalledPlugin, PluginAction } from '../../sdk/types';
 import { editGlobalConfig, newEntryFile, openCodeGlobalConfigFiles, readGlobalConfig, readGlobalConfigs } from './globalConfig';
 
@@ -49,7 +50,7 @@ export function toInstalledPlugin(entry: PluginEntry): InstalledPlugin | undefin
 
 export class OpenCodePlugins implements PluginManager {
   /** One config write at a time: each rewrites the whole list. */
-  private queue: Promise<unknown> = Promise.resolve();
+  private readonly serial = new Serial();
 
   constructor(
     private readonly client: () => Promise<OpenCodeClient>,
@@ -57,17 +58,11 @@ export class OpenCodePlugins implements PluginManager {
   ) {}
 
   list(): Promise<PluginState> {
-    return this.serial(async () => this.state(await this.entries()));
-  }
-
-  private serial<T>(work: () => Promise<T>): Promise<T> {
-    const next = this.queue.then(work, work);
-    this.queue = next.catch(() => {});
-    return next;
+    return this.serial.run(async () => this.state(await this.entries()));
   }
 
   act(action: PluginAction, target: string): Promise<PluginState> {
-    return this.serial(async () => {
+    return this.serial.run(async () => {
       if (action === 'update') {
         // V2 updates a listed plugin on request; it also does so by itself
         // when it loads one, so this is for asking for it now.

@@ -27,6 +27,7 @@ function install(ctx: DriverEnv): Promise<string> {
 export const claudeModule: DriverModule = {
   id: 'claude-code',
   label: 'Claude Code',
+  settings: { path: 'CODEDECK_CLAUDE_PATH' },
   create(ctx) {
     const test = testMode(ctx);
     const claudePath = test ? null : existing(ctx);

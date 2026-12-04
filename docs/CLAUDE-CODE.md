@@ -14,7 +14,8 @@ interaction: permission asks, questions, plan reviews.
 Install it from the phone (the machine's page, or New session) or with
 `codedeck-bridge agents install claude-code`. The bridge installs the CLI
 build its Agent SDK is locked to (about 100 MB), checked against
-`pnpm-lock.yaml`. A `claude` already on the machine (`CODEDECK_CLAUDE_PATH`,
+`pnpm-lock.yaml`. A `claude` already on the machine (`CODEDECK_CLAUDE_PATH` or
+`agents.claude-code.path`,
 then `PATH` and the usual install locations) is used as it is.
 
 It signs in as the CLI would on that machine:

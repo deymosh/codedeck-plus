@@ -191,7 +191,7 @@ impl Engine {
         match id {
             None => match message {
                 HostMessage::SessionEvent { session_id, event } => self.on_session_event(&session_id, event),
-                HostMessage::AgentChanged { agent } => self.on_agent_changed(agent),
+                HostMessage::AgentChanged { agent } => self.on_agent_changed(*agent),
                 HostMessage::AccountSignInEnded { attempt_id, status, error, .. } => {
                     self.on_account_sign_in_ended(attempt_id, status, error)
                 }
@@ -463,11 +463,12 @@ impl Engine {
     fn on_plugins_reply(&mut self, agent: String, result: Result<HostMessage, String>) {
         let msg = match result {
             Ok(HostMessage::Plugins {
-                installed, marketplaces, toggles, available, install_hint, install_note, ..
+                installed, marketplaces, suggested_marketplace, toggles, available, install_hint, install_note, ..
             }) => PluginsMsg {
                 agent,
                 installed,
                 marketplaces,
+                suggested_marketplace,
                 toggles,
                 install_hint,
                 install_note,
@@ -488,6 +489,7 @@ impl Engine {
             agent,
             installed: vec![],
             marketplaces: None,
+            suggested_marketplace: None,
             toggles: false,
             install_hint: None,
             install_note: None,
@@ -513,6 +515,7 @@ impl Engine {
             Ok(HostMessage::Plugins {
                 installed,
                 marketplaces,
+                suggested_marketplace,
                 toggles,
                 available,
                 install_hint,
@@ -523,6 +526,7 @@ impl Engine {
                     agent: agent.clone(),
                     installed,
                     marketplaces,
+                    suggested_marketplace,
                     toggles,
                     install_hint,
                     install_note,

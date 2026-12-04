@@ -59,6 +59,8 @@ describe('Claude plugins', () => {
         { name: 'anthropic-agent-skills', source: 'https://github.com/anthropics/skills.git' },
         { name: 'claude-plugins-official', source: 'anthropics/claude-plugins-official' },
       ],
+      // Suggested by the name and source the CLI reports once it is added.
+      suggestedMarketplace: { name: 'claude-plugins-official', source: 'anthropics/claude-plugins-official' },
       toggles: true,
       available: [{
         id: 'agentforce-adlc@claude-plugins-official', name: 'agentforce-adlc', marketplace: 'claude-plugins-official',

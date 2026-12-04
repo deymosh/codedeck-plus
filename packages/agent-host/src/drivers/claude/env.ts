@@ -3,6 +3,7 @@
  * credentials and the session's provider binding, turned into the variables
  * the CLI reads. The returned objects carry SECRETS — never log them.
  */
+import { inheritedEnv } from '../../sdk/env';
 import { isValidProviderBaseUrl, PROVIDER_BASE_URL_ERROR } from '../../sdk/provider';
 import type { ProviderBinding, StartSession } from '../../sdk/types';
 
@@ -99,14 +100,6 @@ export function sanitizeProviderBaseEnv(baseEnv: Record<string, string | undefin
   return env;
 }
 
-function inherited(baseEnv: Record<string, string | undefined>): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(baseEnv)) {
-    if (value !== undefined) env[key] = value;
-  }
-  return env;
-}
-
 /**
  * The environment for one spawn, or undefined to inherit the host's own.
  *
@@ -133,7 +126,7 @@ export function buildClaudeEnv(
 
   const storedKey = params.credentials?.[ANTHROPIC_API_KEY_CREDENTIAL];
   if (!storedKey && Object.keys(extra).length === 0) return undefined;
-  const env = inherited(baseEnv);
+  const env = inheritedEnv(baseEnv);
   const apiKey = baseEnv.ANTHROPIC_API_KEY || storedKey;
   if (apiKey) env.ANTHROPIC_API_KEY = apiKey;
   Object.assign(env, extra);

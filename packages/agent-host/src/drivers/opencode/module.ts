@@ -25,6 +25,7 @@ export const openCodeModule: DriverModule = {
   id: 'opencode',
   label: 'OpenCode',
   installByDefault: true,
+  settings: { serverUrl: 'CODEDECK_OPENCODE_SERVER_URL', path: 'CODEDECK_OPENCODE_PATH', port: 'CODEDECK_OPENCODE_PORT' },
   create(ctx) {
     const { env } = ctx;
     const url = serverUrl(ctx);

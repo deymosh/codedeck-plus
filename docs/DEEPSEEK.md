@@ -31,9 +31,8 @@ for. An operator who already has a harness can point the bridge at it
 instead:
 
 ```bash
-codedeck-bridge run --deepseek-path /usr/local/lib/node_modules/@deepseek-ai/dsh/lib/bin.js
-# or: CODEDECK_DEEPSEEK_PATH=… codedeck-bridge run
-# or in config.json: { "deepseekPath": "…" }
+CODEDECK_DEEPSEEK_PATH=/usr/local/lib/node_modules/@deepseek-ai/dsh/lib/bin.js codedeck-bridge run
+# or in config.json: { "agents": { "deepseek-harness": { "path": "…" } } }
 ```
 
 The path is the harness's CLI entry point (`…/@deepseek-ai/dsh/lib/bin.js`) or
@@ -56,7 +55,7 @@ profile's configuration), the sessions a bridge can resume, and its
 credentials. CodeDeck+ sets it to `<home>/dsh` (`/data/dsh` in the container
 image), following the bridge's home so a bridge that moves its data directory
 does not leave an agent's conversations behind. `CODEDECK_DEEPSEEK_HOME`
-overrides it. It is shared by every session, whatever provider profile a
+(or `agents.deepseek-harness.home`) overrides it. It is shared by every session, whatever provider profile a
 session is bound to.
 
 The harness process also starts in that directory, whatever directory the

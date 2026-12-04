@@ -22,6 +22,7 @@
 import * as path from 'node:path';
 import type { RequestPermissionRequest, RequestPermissionResponse, SessionConfigOption, SessionUpdate } from '@agentclientprotocol/sdk';
 import type { Driver, DriverSession, PluginManager, SessionContext, SessionMcpState } from '../../sdk/driver';
+import { inheritedEnv } from '../../sdk/env';
 import type { ProviderHttp } from '../../sdk/net';
 import { checkToken, listModels, OPENAI_API } from '../../sdk/providerApi';
 import type { EndpointModel } from '../../sdk/providerModels';
@@ -200,7 +201,7 @@ export class QwenSession extends AcpSession<undefined, AcpProcessEvents, QwenSes
   // --- the ACP base's hooks ---
 
   protected override buildEnv(params: StartSession): Record<string, string> {
-    const env = inherited(this.deps.baseEnv);
+    const env = inheritedEnv(this.deps.baseEnv);
     for (const name of HOST_OPENAI_ENV) delete env[name];
     // The profile tokens, under the names settings.json refers to, and a
     // fingerprint of the settings themselves: the runtime keys its process
@@ -888,14 +889,6 @@ function planTextOf(call: RequestPermissionRequest['toolCall']): string | undefi
 function commandHint(input: unknown): string | undefined {
   const hint = str(record(input).hint);
   return hint === '' ? undefined : hint;
-}
-
-function inherited(baseEnv: Record<string, string | undefined>): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(baseEnv)) {
-    if (value !== undefined) env[key] = value;
-  }
-  return env;
 }
 
 function record(value: unknown): Record<string, unknown> {

@@ -16,6 +16,7 @@ import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { shortDescription } from '../../sdk/commands';
 import type { PluginManager, PluginState } from '../../sdk/driver';
+import { Serial } from '../../sdk/serial';
 import type { AvailablePlugin, InstalledPlugin, PluginAction, PluginMarketplace } from '../../sdk/types';
 
 export interface CliResult {
@@ -182,6 +183,13 @@ interface CliMarketplace {
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
 
+/** Anthropic's own marketplace, the one Claude Code's docs start from: the
+ *  name the CLI gives it once added, and the repository it is added by. */
+export const OFFICIAL_MARKETPLACE: PluginMarketplace = {
+  name: 'claude-plugins-official',
+  source: 'anthropics/claude-plugins-official',
+};
+
 export function toInstalled(entries: CliInstalled[], describe: (installPath: string) => string | undefined): InstalledPlugin[] {
   return entries.flatMap((e) => {
     const id = str(e.id);
@@ -274,7 +282,7 @@ const touchesCatalog: Partial<Record<PluginAction, boolean>> = {
 export class ClaudePlugins implements PluginManager {
   /** One CLI invocation at a time: they all write the same settings and
    *  plugin cache. */
-  private queue: Promise<unknown> = Promise.resolve();
+  private readonly serial = new Serial();
 
   constructor(
     private readonly run: CliRunner,
@@ -284,11 +292,11 @@ export class ClaudePlugins implements PluginManager {
   ) {}
 
   list(available: boolean): Promise<PluginState> {
-    return this.serial(() => this.read(available));
+    return this.serial.run(() => this.read(available));
   }
 
   act(action: PluginAction, target: string): Promise<PluginState> {
-    return this.serial(async () => {
+    return this.serial.run(async () => {
       if (target === '' || target.startsWith('-')) throw new Error('That is not a plugin or marketplace name.');
       const result = await this.run(actionArgs(action, target), CHANGE_TIMEOUT_MS);
       const json = lastJson(result.stdout);
@@ -301,12 +309,6 @@ export class ClaudePlugins implements PluginManager {
     });
   }
 
-  private serial<T>(work: () => Promise<T>): Promise<T> {
-    const next = this.queue.then(work, work);
-    this.queue = next.catch(() => {});
-    return next;
-  }
-
   private async read(available: boolean): Promise<PluginState> {
     const [plugins, marketplaces] = await Promise.all([
       this.json(available ? ['plugin', 'list', '--available', '--json'] : ['plugin', 'list', '--json']),
@@ -317,6 +319,7 @@ export class ClaudePlugins implements PluginManager {
     return {
       installed: toInstalled(asArray<CliInstalled>(lists.installed), this.describe),
       marketplaces: toMarketplaces(asArray<CliMarketplace>(marketplaces)),
+      suggestedMarketplace: OFFICIAL_MARKETPLACE,
       toggles: true,
       ...(available ? { available: toAvailable(asArray<CliAvailable>(lists.available)) } : {}),
     };

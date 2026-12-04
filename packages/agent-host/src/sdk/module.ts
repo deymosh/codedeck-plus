@@ -63,6 +63,11 @@ export interface DriverModule {
   create(ctx: DriverEnv): Driver | Promise<Driver>;
   /** Absent: the agent needs nothing installed. */
   readonly runtime?: AgentRuntime;
+  /** The settings `config.json` may give this agent (`"agents": {"<id>":
+   *  {"<setting>": …}}`), each by the environment variable it stands for:
+   *  the driver reads only the variable, which wins over the file when it
+   *  is set (see `withAgentSettings`). */
+  readonly settings?: Readonly<Record<string, string>>;
   /** Installed on a machine that has none of it, unless the user removed it
    *  there: the agent a fresh bridge is useful with. */
   readonly installByDefault?: boolean;

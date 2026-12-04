@@ -1,7 +1,7 @@
 use super::*;
 use protocol::capabilities::PROTOCOL_VERSION;
 use protocol::common::{
-    AgentAccount, AvailablePlugin, InstalledPlugin, McpServerInfo, PermissionRule, Persona, ProviderProfileInfo,
+    AgentAccount, AvailablePlugin, InstalledPlugin, McpServerInfo, PermissionRule, PluginMarketplace, Persona, ProviderProfileInfo,
     SessionMcpServer, SignInAttempt,
 };
 use protocol::events::{ModelEntry, SlashCommand};
@@ -738,6 +738,7 @@ fn plugins_track_changes_in_flight_and_are_never_persisted() {
         agent: "claude-code".into(),
         installed,
         marketplaces: Some(vec![]),
+        suggested_marketplace: None,
         toggles: true,
         install_hint: None,
         install_note: None,
@@ -784,12 +785,15 @@ fn plugins_track_changes_in_flight_and_are_never_persisted() {
     st.apply_plugins("pk", &msg(vec![], None, Some("no claude")));
     assert_eq!((held(&st).installed.len(), held(&st).error), (2, Some("no claude".into())));
 
-    // The driver's install wording is replaced by each list, exactly like
-    // the rest of the state; a list without it clears what was held.
+    // The driver's install wording and suggested marketplace are replaced by
+    // each list, exactly like the rest of the state; a list without them
+    // clears what was held.
+    let suggested = PluginMarketplace { name: "m".into(), source: "o/m".into() };
     st.apply_plugins("pk", &PluginsMsg {
         agent: "claude-code".into(),
         installed: vec![],
         marketplaces: None,
+        suggested_marketplace: Some(suggested.clone()),
         toggles: false,
         install_hint: Some("npm package name".into()),
         install_note: Some("Installed from npm; sessions pick it up at their next start.".into()),
@@ -799,8 +803,10 @@ fn plugins_track_changes_in_flight_and_are_never_persisted() {
     let p = held(&st);
     assert_eq!(p.install_hint.as_deref(), Some("npm package name"));
     assert_eq!(p.install_note.as_deref(), Some("Installed from npm; sessions pick it up at their next start."));
+    assert_eq!(p.suggested_marketplace, Some(suggested));
     st.apply_plugins("pk", &msg(vec![], None, None));
-    assert_eq!((held(&st).install_hint, held(&st).install_note), (None, None));
+    let p = held(&st);
+    assert_eq!((p.install_hint, p.install_note, p.suggested_marketplace), (None, None, None));
 
     let back = hydrate_machines(Some(&serialize_machines(&st.machines)));
     assert!(back["pk"].plugins.is_empty());
@@ -896,6 +902,7 @@ fn any_later_answer_clears_a_did_not_answer_note_but_not_a_real_failure() {
             agent: "claude-code".into(),
             installed: vec![],
             marketplaces: None,
+            suggested_marketplace: None,
             toggles: false,
             install_hint: None,
             install_note: None,

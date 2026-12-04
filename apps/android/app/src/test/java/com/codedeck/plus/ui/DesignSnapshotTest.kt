@@ -387,6 +387,9 @@ private val pages: Map<String, @Composable () -> Unit> = linkedMapOf(
     "settings_agent_not_installed" to { AgentPage("deepseek-harness") },
     "plugins" to { PluginsContent(workstation, "claude-code", dispatch = {}, onBack = {}) },
     "plugins_browse" to { PluginsContent(workstation, "claude-code", dispatch = {}, onBack = {}, startOnBrowse = true) },
+    "plugins_no_marketplace" to {
+        PluginsContent(workstation.copy(plugins = listOf(DesignFixtures.claudePluginsEmpty)), "claude-code", dispatch = {}, onBack = {})
+    },
     "mcp" to { McpContent(workstation, "claude-code", dispatch = {}, onBack = {}) },
     "permission_rules" to { PermissionRulesContent(workstation, "opencode", dispatch = {}, onBack = {}) },
     "permission_rules_empty" to {
@@ -709,6 +712,7 @@ class DesignSnapshotTest {
     @Test fun settings_agent_not_installed() = paparazzi.page("settings_agent_not_installed")
     @Test fun plugins() = paparazzi.page("plugins")
     @Test fun plugins_browse() = paparazzi.page("plugins_browse")
+    @Test fun plugins_no_marketplace() = paparazzi.page("plugins_no_marketplace")
     @Test fun plugins_opencode() = paparazzi.page("plugins_opencode")
     @Test fun mcp() = paparazzi.page("mcp")
     @Test fun permission_rules() = paparazzi.page("permission_rules")

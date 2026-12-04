@@ -30,6 +30,7 @@ import * as path from 'node:path';
 import { load, dump } from 'js-yaml';
 import type { ConfigVersion } from '../../acp/runtime';
 import type { McpManager, McpState } from '../../sdk/driver';
+import { Serial } from '../../sdk/serial';
 import { serverInfo } from '../../sdk/mcp';
 import type { McpAction, McpServerAdd, McpServerInfo } from '../../sdk/types';
 import { ProfileLayer, type LayerBlock } from './profileLayer';
@@ -69,7 +70,7 @@ type PatchDoc = Record<string, unknown>;
 
 export class DeepSeekMcp implements McpManager {
   /** One change at a time: each reads the block, edits it, writes it back. */
-  private queue: Promise<unknown> = Promise.resolve();
+  private readonly serial = new Serial();
   private readonly layer: ProfileLayer;
   private readonly config: ConfigVersion;
   /** The configuration version this manager's last change made (0: none). A
@@ -91,22 +92,16 @@ export class DeepSeekMcp implements McpManager {
   }
 
   list(): Promise<McpState> {
-    return this.serial(async () => this.state(await this.servers()));
+    return this.serial.run(async () => this.state(await this.servers()));
   }
 
   act(action: McpAction, servers: McpServerAdd[], names: string[]): Promise<McpState> {
-    return this.serial(async () => {
+    return this.serial.run(async () => {
       const current = await this.servers();
       const next = applyAction(current, action, servers, names);
       if (await this.layer.set(BLOCK, next.length === 0 ? undefined : renderRows(next))) this.changedAt = this.config.bump();
       return this.state(next);
     });
-  }
-
-  private serial<T>(work: () => Promise<T>): Promise<T> {
-    const next = this.queue.then(work, work);
-    this.queue = next.catch(() => {});
-    return next;
   }
 
   private state(servers: ManagedServer[]): McpState {

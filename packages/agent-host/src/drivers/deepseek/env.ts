@@ -12,6 +12,7 @@
  * the DeepSeek messages API, which is what a DeepSeek-compatible relay
  * serves.
  */
+import { inheritedEnv } from '../../sdk/env';
 import { isValidProviderBaseUrl, PROVIDER_BASE_URL_ERROR } from '../../sdk/provider';
 import type { ProviderBinding, StartSession } from '../../sdk/types';
 
@@ -69,14 +70,6 @@ export function takeDeepSeekEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return harness;
 }
 
-function inherited(baseEnv: Record<string, string | undefined>): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(baseEnv)) {
-    if (value !== undefined) env[key] = value;
-  }
-  return env;
-}
-
 /**
  * The environment for one spawn. Without a provider: the inherited env plus
  * `DEEPSEEK_API_KEY` — the operator's own environment key wins over a stored
@@ -95,7 +88,7 @@ export function buildDeepSeekEnv(
   const provider = params.provider ?? undefined;
   if (provider) return providerEnv(provider, extra, baseEnv);
 
-  const env = inherited(baseEnv);
+  const env = inheritedEnv(baseEnv);
   const key = baseEnv[DEEPSEEK_API_KEY_ENV] || params.credentials?.[DEEPSEEK_API_KEY_CREDENTIAL];
   if (key) env[DEEPSEEK_API_KEY_ENV] = key;
   Object.assign(env, extra);

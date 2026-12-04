@@ -36,6 +36,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import { shortDescription } from '../../sdk/commands';
 import type { PluginManager, PluginState } from '../../sdk/driver';
+import { Serial } from '../../sdk/serial';
 import type { InstalledPlugin, PluginAction } from '../../sdk/types';
 import { QWEN_LABEL } from './install';
 import type { ConfigVersion } from '../../acp/runtime';
@@ -197,7 +198,7 @@ export async function readQwenExtensions(home: string): Promise<InstalledPlugin[
 
 export class QwenPlugins implements PluginManager {
   /** One CLI invocation at a time: they all write the same extension store. */
-  private queue: Promise<unknown> = Promise.resolve();
+  private readonly serial = new Serial();
 
   constructor(
     private readonly home: string,
@@ -207,11 +208,11 @@ export class QwenPlugins implements PluginManager {
 
   list(available: boolean): Promise<PluginState> {
     void available; // no marketplace, so nothing to offer
-    return this.serial(() => this.state());
+    return this.serial.run(() => this.state());
   }
 
   act(action: PluginAction, target: string): Promise<PluginState> {
-    return this.serial(async () => {
+    return this.serial.run(async () => {
       const args = actionArgs(action, target);
       if (!args) throw new Error(`${QWEN_LABEL} installs extensions by their source; it has no marketplaces.`);
       if (target.trim() === '' || target.startsWith('-')) throw new Error('That is not an extension or a source.');
@@ -248,11 +249,5 @@ export class QwenPlugins implements PluginManager {
 
   private enablementText(): Promise<string | undefined> {
     return readFile(path.join(this.home, 'extensions', ENABLEMENT), 'utf8').catch(() => undefined);
-  }
-
-  private serial<T>(work: () => Promise<T>): Promise<T> {
-    const next = this.queue.then(work, work);
-    this.queue = next.catch(() => {});
-    return next;
   }
 }

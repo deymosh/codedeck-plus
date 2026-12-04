@@ -51,9 +51,6 @@ import uniffi.client_ffi.UniffiMachineSummary
 import uniffi.client_ffi.UniffiPluginFailure
 import uniffi.client_ffi.UniffiPluginMarketplace
 
-/** The marketplace Claude Code's own plugins come from, offered when none is known yet. */
-internal const val OFFICIAL_MARKETPLACE = "anthropics/claude-plugins-official"
-
 private enum class PluginsTab { Installed, Browse }
 
 /** What a failed change was, in words: "install commit-commands@…". */
@@ -129,7 +126,7 @@ fun PluginsContent(
             plugins == null -> Note("Asking the machine…")
             plugins.error != null && plugins.installed.isEmpty() && plugins.marketplaces.isNullOrEmpty() -> ErrorNote(plugins.error!!)
             tab == PluginsTab.Browse -> BrowseView(plugins, ::act)
-            else -> InstalledView(plugins, ::act, onBrowse = { tab = PluginsTab.Browse }, onConfirm = { confirm = it })
+            else -> InstalledView(plugins, agent?.displayName ?: agentId, ::act, onBrowse = { tab = PluginsTab.Browse }, onConfirm = { confirm = it })
         }
     }
 
@@ -148,6 +145,7 @@ fun PluginsContent(
 @Composable
 private fun InstalledView(
     plugins: UniffiAgentPlugins,
+    agentName: String,
     act: (String, String) -> Unit,
     onBrowse: () -> Unit,
     onConfirm: (Pair<String, String>) -> Unit,
@@ -185,7 +183,7 @@ private fun InstalledView(
     if (marketplaces == null) {
         PackageInstall(plugins, act)
     } else {
-        Marketplaces(marketplaces, plugins.busy, act, onRemove = { onConfirm("remove-marketplace" to it) })
+        Marketplaces(marketplaces, plugins.suggestedMarketplace, agentName, plugins.busy, act, onRemove = { onConfirm("remove-marketplace" to it) })
     }
 }
 
@@ -220,7 +218,14 @@ private fun InstalledRow(
 }
 
 @Composable
-private fun Marketplaces(marketplaces: List<UniffiPluginMarketplace>, busy: List<String>, act: (String, String) -> Unit, onRemove: (String) -> Unit) {
+private fun Marketplaces(
+    marketplaces: List<UniffiPluginMarketplace>,
+    suggested: UniffiPluginMarketplace?,
+    agentName: String,
+    busy: List<String>,
+    act: (String, String) -> Unit,
+    onRemove: (String) -> Unit,
+) {
     var source by remember { mutableStateOf("") }
     Group(
         title = "Marketplaces",
@@ -233,12 +238,19 @@ private fun Marketplaces(marketplaces: List<UniffiPluginMarketplace>, busy: List
         if (marketplaces.isNotEmpty()) Divider()
         GroupBody {
             if (marketplaces.isEmpty()) {
-                Text("No marketplace yet. Claude Code's own is the usual start.", color = Tokens.TextMuted, fontSize = Tokens.TextSm)
-                SecondaryButton(
-                    if (OFFICIAL_MARKETPLACE in busy) "Adding…" else "Add the official marketplace",
-                    onClick = { act("add-marketplace", OFFICIAL_MARKETPLACE) },
-                    enabled = OFFICIAL_MARKETPLACE !in busy,
+                // The agent's own suggestion, by the source it is added from.
+                Text(
+                    if (suggested != null) "No marketplace yet. $agentName suggests starting from this one:" else "No marketplace yet.",
+                    color = Tokens.TextMuted,
+                    fontSize = Tokens.TextSm,
                 )
+                if (suggested != null) {
+                    SecondaryButton(
+                        if (suggested.source in busy) "Adding…" else "Add ${suggested.name}",
+                        onClick = { act("add-marketplace", suggested.source) },
+                        enabled = suggested.source !in busy,
+                    )
+                }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Tokens.Space2)) {
                 Field(source, { source = it }, Modifier.weight(1f), placeholder = "owner/repo or URL", mono = true)
