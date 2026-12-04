@@ -7,15 +7,26 @@
 //! - `sessions` → the replaceable heartbeat (`d` = the recipient tag, so
 //!   each client keeps its own; each fragment of a split one its own `d`),
 //!   expiring after a day;
-//! - `output`, `usage` → ephemeral live events (loss is
-//!   recovered by sync or a re-request);
+//! - `output`, `usage`, `partial`, `terminal-output` → ephemeral live events
+//!   (loss is recovered by sync, a re-request or a terminal replay);
 //! - everything else → stored responses expiring after an hour, so a phone
 //!   that was briefly away still gets them.
 //!
 //! A message too big for one event is split into `chunk` fragments below the
-//! message layer; every fragment carries the copy's recipient tag. Publishes go out one at a time, in the order the engine
-//! produced them. Each event also goes to the phone's direct link, if it has
-//! one open (see `crate::direct`), ahead of the relays.
+//! message layer; every fragment carries the copy's recipient tag. Each event
+//! also goes to the phone's direct link, if it has one open (see
+//! `crate::direct`), ahead of the relays.
+//!
+//! The publish queue keeps the engine's order within a lane (a session's
+//! output, one terminal's output, heartbeats) and lets lanes overlap; any
+//! other message waits for everything before it. The parts:
+//! - `events`: the kind and tags a message rides, and the signed events;
+//! - `publish`: one event to the relays, and the rate-limit hold-off every
+//!   publish shares;
+//! - `coalesce`: what queued behind a publish joins it or is dropped;
+//! - `flight`: the lanes, the cap on publishes in flight, and heartbeats no
+//!   relay took;
+//! - `terminal`: terminal output paced to a window.
 
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -42,6 +53,7 @@ use flight::{lane_of, send_message, Flight};
 use publish::publish;
 use terminal::{flush_terminals, TerminalPace};
 
+/// One item of the publish queue.
 enum Job {
     Publish { to: Vec<Addressee>, message: Box<BridgeToPhone> },
     /// Resolves once every job queued before it is done.
