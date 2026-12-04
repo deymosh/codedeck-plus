@@ -267,7 +267,7 @@ app's launcher icon.
   against a vector made by WebCrypto.
 - `crates/bridge-core/tests/web_client.rs`: the engine's side — copies,
   replies, live text, the allowlist, unpairing.
-- `crates/bridge-runtime/src/web.rs`, `web_stream.rs`: the page and the
+- `crates/bridge-runtime/src/web/tests.rs`, `web_stream.rs`: the page and the
   stream over a real WebSocket — the cookie alone, the limits on an injected
   clock, the gate, a replayed `seq`, another key, another connection's
   challenge.
