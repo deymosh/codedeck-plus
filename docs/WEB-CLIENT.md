@@ -214,7 +214,7 @@ restart).
 ## Rendering
 
 The page renders the protocol's messages itself, in plain JavaScript with no
-build step, about 70 KB in all. Reusing the phone's core instead
+build step, about 100 KB in all. Reusing the phone's core instead
 (`crates/client-core` in wasm) was considered: it is pure, but it and
 `crates/protocol` depend on `nostr`, which pulls `secp256k1-sys`, a C
 library — a wasm build needs the Nostr parts behind a feature or a C
@@ -222,6 +222,15 @@ compiler for wasm, a wasm build in every release, and `'wasm-unsafe-eval'`
 in the CSP. The browser needs none of the Nostr parts, and a renderer of the
 wire's entry types is small, so the page keeps its own; the corpora and
 `PROTOCOL.md` are what it follows.
+
+The scripts are plain ones sharing one global scope, one per part of the
+page (`page.js` the helpers, then `signin.js`, `link.js`, `sessions.js`,
+`upload.js`, `transcript.js`, `tabs.js`), run in the order `index.html`
+lists them; `app.js` runs last, draws the frame and starts the page. A
+statement that runs at load may use only what an earlier script defined.
+The bridge serves them from one table (`PAGE_FILES` in
+`crates/bridge-runtime/src/web.rs`), so a new script is a line there and
+one in `index.html`.
 
 A tool call's row ends with how long it took, by the phone's rules
 (`presentation::timing`, see `CLIENT.md`): from the call's entry to its
@@ -280,10 +289,14 @@ app's launcher icon.
   such a bridge for a real browser: with `CODEDECK_WEB_HOLD=<file>` (and
   `CODEDECK_WEB_HOLD_PORT`, `CODEDECK_WEB_HOLD_SECS`) the phone approves
   every code written to `<file>`, so headless Chrome — or a person — can
-  drive the page. `the_page_times_tool_calls_as_the_phone_does` and
-  `the_page_docks_the_card_the_phone_would` run `web/steps.test.mjs` and
-  `web/dock.test.mjs` under `node --test`: the step times and the docked card
-  against the cases the phone's tests pin.
+  drive the page. Its neighbours run the page's script tests under
+  `node --test`: `web/steps.test.mjs`, `web/dock.test.mjs` and
+  `web/revert.test.mjs` check the step times, the docked card and the folded
+  revert against the cases the phone's tests pin; `web/load.test.mjs` runs
+  every script in `index.html`'s order against a stand-in DOM, so a script
+  that uses at load what a later one defines, a name declared twice, a
+  script that is not deferred or an element id missing from `index.html`
+  fails there rather than in a browser.
 
 Later, optionally: signing as the real identity through a NIP-07 browser
 extension, for users who have one; a real certificate through Tailscale,

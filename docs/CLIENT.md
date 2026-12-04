@@ -321,7 +321,7 @@ start with the same settings); while the turn runs none can, and the sheet
 says so. The working tree is not copied: both sessions work in the same
 directory. The sheet is the one place for it, since a long press on a
 message selects its text. The page offers the same under each prompt
-("Fork from here", `app.js`).
+("Fork from here", `web/transcript.js`).
 
 **Revert to a prompt.** Beside the fork, a prompt carries a revert action
 where the agent can revert (`supportsRevert`): `revert-session` takes the
@@ -371,7 +371,7 @@ they go after the user's next message). The strip reads the session's
 listing; nothing is asked for it. A queued send keeps its outbox item, and
 a retry is queued again; once acknowledged the item leaves the
 transcript's foot, where its entry appears only when it goes. The web page
-does the same (`app.js`, `drawQueued`).
+does the same (`web/sessions.js`, `drawQueued`).
 
 ### Agent styles
 
