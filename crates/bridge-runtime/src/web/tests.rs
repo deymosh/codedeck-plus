@@ -120,7 +120,21 @@ fn only_addresses_localhost_and_the_endpoints_hosts_are_served() {
     for ok in ["192.168.1.5:7447", "localhost:7447", "[::1]:7447", "BOX.tail1234.ts.net:7447", "10.0.0.2"] {
         assert!(host_allowed(ok, &hosts), "{ok}");
     }
-    for refused in ["evil.example:7447", "", "box.tail1234.ts.net.evil.example"] {
+    // A bracketed host is an IPv6 literal and an optional port, nothing more:
+    // the redirect copies the Host into its Location, where `[::1]@evil.example`
+    // would read as userinfo and another host.
+    for refused in [
+        "evil.example:7447",
+        "",
+        "box.tail1234.ts.net.evil.example",
+        "[::1]@evil.example",
+        "[::1]junk",
+        "[::1",
+        "[::1]:",
+        "[::1]:74x7",
+        "[evil.example]:7447",
+        "[]",
+    ] {
         assert!(!host_allowed(refused, &hosts), "{refused}");
     }
 }
@@ -628,6 +642,8 @@ async fn plain_http_is_redirected_to_the_same_page_over_https_with_crlf_lines() 
     let elsewhere = redirected(&web, &format!("GET //evil.example/ HTTP/1.1\r\nHost: {HOST}\r\n\r\n")).await;
     assert!(elsewhere.contains(&format!("\r\nLocation: https://{HOST}/\r\n")), "no open redirect: {elsewhere:?}");
 
-    let refused = redirected(&web, "GET / HTTP/1.1\r\nHost: evil.example\r\n\r\n").await;
-    assert!(refused.starts_with("HTTP/1.1 400 Bad Request\r\n") && !refused.contains("Location"), "{refused:?}");
+    for host in ["evil.example", "[::1]@evil.example"] {
+        let refused = redirected(&web, &format!("GET / HTTP/1.1\r\nHost: {host}\r\n\r\n")).await;
+        assert!(refused.starts_with("HTTP/1.1 400 Bad Request\r\n") && !refused.contains("Location"), "{host}: {refused:?}");
+    }
 }

@@ -139,9 +139,17 @@ pub(super) fn clean_agent(raw: Option<&str>) -> String {
 }
 
 /// Whether `host` (a `Host` header: name and optional port) may be served.
+/// A bracketed host must be exactly an IPv6 literal and an optional port:
+/// the redirect copies the header into its `Location`, so anything after the
+/// `]` would reach a URL.
 pub(super) fn host_allowed(host: &str, hosts: &[String]) -> bool {
     let name = if let Some(v6) = host.strip_prefix('[') {
-        v6.split(']').next().unwrap_or("")
+        let Some((addr, rest)) = v6.split_once(']') else { return false };
+        let port_ok = rest.is_empty() || rest.strip_prefix(':').is_some_and(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()));
+        if !port_ok || addr.parse::<std::net::Ipv6Addr>().is_err() {
+            return false;
+        }
+        addr
     } else {
         host.rsplit_once(':').map_or(host, |(name, port)| if port.chars().all(|c| c.is_ascii_digit()) { name } else { host })
     };
