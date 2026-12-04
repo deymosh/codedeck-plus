@@ -146,7 +146,9 @@ runs it as that identity's, with the reply going to the browser alone. Its
 copies are neither encrypted nor signed: the runtime writes them down its
 streams. It has presence and watch state like a phone's client, so it gets
 live text only for the session on screen; it is present while a stream is
-open. Unpairing an identity ends the browsers it let in.
+open. Unpairing an identity ends the browsers it let in; one restored from
+`web-sessions.json` whose identity was unpaired while the bridge was down
+is ended as soon as the engine hands the page its paired set.
 
 **What a browser may send** (`bridge_core::browser_may_send`, which names
 every command so a new one is decided rather than let through): `input`,
