@@ -14,7 +14,7 @@
  */
 import { createRequire } from 'node:module';
 import * as path from 'node:path';
-import { installedPackageTree, installPackageTree, type InstallOptions } from '../../install/agentInstall';
+import { packageTreeCli } from '../../install/agentInstall';
 import { QWEN_PACKAGES } from '../../generated/qwenPackages';
 import { isFile } from '../../sdk/executable';
 
@@ -25,21 +25,8 @@ const QWEN_ENTRY = 'cli-entry.js';
 /** How the driver refers to it in progress lines and errors. */
 export const QWEN_LABEL = 'Qwen Code';
 
-/** The CLI entry point of a tree the installer has laid down. */
-export function qwenEntryPoint(treeRoot: string): string {
-  return path.join(treeRoot, QWEN_ENTRY);
-}
-
-/** The CLI entry point of the pinned tree when it is installed, else null. */
-export function installedQwenTree(cacheDir: string): string | null {
-  const root = installedPackageTree(QWEN_PACKAGE, QWEN_PACKAGES, cacheDir);
-  return root ? qwenEntryPoint(root) : null;
-}
-
-/** Install (or find) the Qwen Code tree and return its CLI entry point. */
-export async function installQwenTree(options: InstallOptions): Promise<string> {
-  return qwenEntryPoint(await installPackageTree(QWEN_PACKAGE, QWEN_PACKAGES, { ...options, label: QWEN_LABEL }));
-}
+/** Qwen Code's CLI in the pinned tree. */
+export const QWEN_TREE = packageTreeCli(QWEN_PACKAGE, QWEN_PACKAGES, QWEN_ENTRY, QWEN_LABEL);
 
 /** The CLI of the package when it is installed beside the host — a dev
  *  checkout or the image, where pnpm-lock.yaml pins it as a devDependency —

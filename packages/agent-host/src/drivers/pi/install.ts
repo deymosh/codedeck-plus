@@ -13,7 +13,7 @@
  */
 import { fileURLToPath } from 'node:url';
 import * as path from 'node:path';
-import { installedPackageTree, installPackageTree, type InstallOptions } from '../../install/agentInstall';
+import { packageTreeCli } from '../../install/agentInstall';
 import { PI_PACKAGES } from '../../generated/piPackages';
 import { isFile } from '../../sdk/executable';
 
@@ -24,21 +24,8 @@ const PI_ENTRY = 'dist/bundle/cli.js';
 /** How the driver refers to it in progress lines and errors. */
 export const PI_LABEL = 'Pi';
 
-/** The CLI entry point of a tree the installer has laid down. */
-export function piEntryPoint(treeRoot: string): string {
-  return path.join(treeRoot, ...PI_ENTRY.split('/'));
-}
-
-/** The CLI entry point of the pinned tree when it is installed, else null. */
-export function installedPiTree(cacheDir: string): string | null {
-  const root = installedPackageTree(PI_PACKAGE, PI_PACKAGES, cacheDir);
-  return root ? piEntryPoint(root) : null;
-}
-
-/** Install (or find) the Pi tree and return its CLI entry point. */
-export async function installPiTree(options: InstallOptions): Promise<string> {
-  return piEntryPoint(await installPackageTree(PI_PACKAGE, PI_PACKAGES, { ...options, label: PI_LABEL }));
-}
+/** Pi's CLI in the pinned tree. */
+export const PI_TREE = packageTreeCli(PI_PACKAGE, PI_PACKAGES, PI_ENTRY, PI_LABEL);
 
 /** The CLI of the package when it is installed beside the host — a dev
  *  checkout, where pnpm-lock.yaml pins it as a devDependency — else null. Found by walking up from this module to a `node_modules` that

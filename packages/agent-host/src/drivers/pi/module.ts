@@ -8,7 +8,7 @@ import { isFile } from '../../sdk/executable';
 import { providerHttp } from '../../sdk/net';
 import { removePackageTree } from '../../install/agentInstall';
 import { PiDriver } from './driver';
-import { PI_PACKAGE, installPiTree, installedPiTree } from './install';
+import { PI_PACKAGE, PI_TREE } from './install';
 import { PiRuntime, piHomeDir } from './runtime';
 
 const explicitPath = (ctx: DriverEnv): string | undefined => ctx.env.CODEDECK_PI_PATH?.trim() || undefined;
@@ -27,7 +27,7 @@ export const piModule: DriverModule = {
       ...(piPath ? { piPath } : {}),
       cacheDir: ctx.cacheDir,
       registry: ctx.registry,
-      installPi: installPiTree,
+      installPi: PI_TREE.install,
       log: ctx.log,
     });
     const driver = new PiDriver({
@@ -48,8 +48,8 @@ export const piModule: DriverModule = {
       const piPath = explicitPath(ctx);
       return piPath ? `the CLI at ${piPath}` : null;
     },
-    installed: (ctx) => installedPiTree(ctx.cacheDir),
-    install: (ctx) => installPiTree({ cacheDir: ctx.cacheDir, registry: ctx.registry, log: ctx.log }),
+    installed: (ctx) => PI_TREE.installed(ctx.cacheDir),
+    install: (ctx) => PI_TREE.install({ cacheDir: ctx.cacheDir, registry: ctx.registry, log: ctx.log }),
     remove: (ctx) => removePackageTree(PI_PACKAGE, ctx.cacheDir),
   },
 };

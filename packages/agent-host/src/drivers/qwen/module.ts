@@ -9,7 +9,7 @@ import { isFile } from '../../sdk/executable';
 import { providerHttp } from '../../sdk/net';
 import { removePackageTree } from '../../install/agentInstall';
 import { QwenDriver } from './driver';
-import { QWEN_PACKAGE, installQwenTree, installedQwenTree } from './install';
+import { QWEN_PACKAGE, QWEN_TREE } from './install';
 import { QwenMcp } from './mcp';
 import { qwenCli, QwenPlugins } from './plugins';
 import { ConfigVersion } from '../../acp/runtime';
@@ -39,7 +39,7 @@ export const qwenModule: DriverModule = {
       home,
       cacheDir: ctx.cacheDir,
       registry: ctx.registry,
-      installQwen: installQwenTree,
+      installQwen: QWEN_TREE.install,
       configVersion: () => config.current,
       log: ctx.log,
     });
@@ -63,8 +63,8 @@ export const qwenModule: DriverModule = {
       const qwenPath = explicitPath(ctx);
       return qwenPath ? `the CLI at ${qwenPath}` : null;
     },
-    installed: (ctx) => installedQwenTree(ctx.cacheDir),
-    install: (ctx) => installQwenTree({ cacheDir: ctx.cacheDir, registry: ctx.registry, log: ctx.log }),
+    installed: (ctx) => QWEN_TREE.installed(ctx.cacheDir),
+    install: (ctx) => QWEN_TREE.install({ cacheDir: ctx.cacheDir, registry: ctx.registry, log: ctx.log }),
     remove: (ctx) => removePackageTree(QWEN_PACKAGE, ctx.cacheDir),
   },
 };

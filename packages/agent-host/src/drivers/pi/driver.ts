@@ -87,7 +87,8 @@ import {
   piTool,
 } from './tools';
 import { PI_STYLE } from './style';
-import { PiRuntime, piCommand, type PiRuntimeOptions } from './runtime';
+import { cliCommand } from '../../sdk/agentCli';
+import { PiRuntime, type PiRuntimeOptions } from './runtime';
 
 export const PI_AGENT_ID = 'pi';
 
@@ -301,7 +302,7 @@ export class PiSession implements DriverSession {
       ? await this.copyConversation(entry, this.params.fork)
       : (this.params.resume ?? undefined);
     if (this.ended) return;
-    const command = piCommand(entry, this.arguments(extension, conversation));
+    const command = cliCommand(entry, this.arguments(extension, conversation));
     this.rpc = new PiRpc({
       command: command.command,
       args: command.args,
@@ -402,7 +403,7 @@ export class PiSession implements DriverSession {
    * is started bare: no extension, no model, no provider profile.
    */
   private async copyConversation(entry: string, point: NonNullable<StartSession['fork']>): Promise<string> {
-    const command = piCommand(entry, ['--mode', 'rpc', '--offline', '--session', point.from]);
+    const command = cliCommand(entry, ['--mode', 'rpc', '--offline', '--session', point.from]);
     const env = { ...this.env };
     delete env[PI_PROVIDER_ENV];
     let stderr = '';
@@ -1394,7 +1395,7 @@ export class PiDriver implements Driver {
 
   private async probeModels(): Promise<{ models: ModelEntry[]; defaultModel?: string }> {
     const entry = await this.options.runtime.entryPoint();
-    const command = piCommand(entry, ['--mode', 'rpc', '--no-session', '--offline']);
+    const command = cliCommand(entry, ['--mode', 'rpc', '--no-session', '--offline']);
     const rpc = new PiRpc({
       command: command.command,
       args: command.args,
