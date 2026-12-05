@@ -26,13 +26,18 @@
  *
  * And faults no real server was seen making, for the client's own guards:
  * `null-frame` sends a frame whose body is `null` before each answer;
- * `mute` never answers `initialize`; `slow-first` is `push-versioned` with
- * no progress and slow pushes: the first after 600 ms, the rest after
- * 1000 ms.
+ * `mute` never answers `initialize`; `late-first` is `push-versioned` with
+ * no progress, whose first push is held until the second change arrives
+ * (then sent at once, late) and whose later pushes come 1000 ms after their
+ * change — longer than the client's quiet wait, so a client that took the
+ * late push as its answer would have returned before its own.
  *
  * Diagnostics come from the document's text: a line holding `ERROR <msg>` is
  * an error at that word, `WARN` a warning, `HINT` a hint, and `ENV <NAME>`
  * an error saying whether NAME is in this process's environment.
+ *
+ * Every mode writes `version <n>` on stderr when it reads a change, for a
+ * test that has to wait until the server has it.
  */
 const mode = process.argv[2] ?? 'push';
 if (mode === 'crash') {
@@ -44,7 +49,8 @@ let buffer = Buffer.alloc(0);
 let nextId = 0;
 let loaded = mode !== 'ra';
 let firstLoad = true;
-let pushes = 0;
+/** `late-first`'s first push, waiting for the second change. */
+let held;
 // `null-frame` is `pull` with its fault.
 const pulls = mode === 'pull' || mode === 'null-frame';
 const docs = new Map();
@@ -83,6 +89,7 @@ function diagnosticsOf(text, source) {
 
 function changed(uri) {
   const doc = docs.get(uri);
+  process.stderr.write(`version ${doc.version}\n`);
   if (mode === 'push') {
     const token = 'tls-load';
     if (firstLoad) {
@@ -91,20 +98,30 @@ function changed(uri) {
       later(80, () => progress(token, 'end'));
     }
     later(120, () => send({ method: 'textDocument/publishDiagnostics', params: { uri: vscodeUri(uri), diagnostics: diagnosticsOf(doc.text, 'typescript') } }));
-  } else if (mode === 'push-versioned' || mode === 'slow-first') {
+  } else if (mode === 'push-versioned') {
     const token = `pyright-${++nextId}`;
-    const reportsProgress = mode !== 'slow-first';
-    if (reportsProgress) {
-      send({ id: nextId, method: 'window/workDoneProgress/create', params: { token } });
-      progress(token, 'begin', '');
-    }
-    const version = doc.version;
-    const text = doc.text;
-    later(mode === 'slow-first' ? (pushes++ === 0 ? 600 : 1000) : 60, () => {
-      if (reportsProgress) progress(token, 'end');
-      send({ method: 'textDocument/publishDiagnostics', params: { uri: vscodeUri(uri), version, diagnostics: diagnosticsOf(text, 'Pyright') } });
+    send({ id: nextId, method: 'window/workDoneProgress/create', params: { token } });
+    progress(token, 'begin', '');
+    const push = pushFor(uri, doc);
+    later(60, () => {
+      progress(token, 'end');
+      push();
     });
+  } else if (mode === 'late-first') {
+    const push = pushFor(uri, doc);
+    if (doc.version === 1) {
+      held = push;
+      return;
+    }
+    held?.();
+    held = undefined;
+    later(1000, push);
   }
+}
+
+/** The versioned push about the document as it is now. */
+function pushFor(uri, { version, text }) {
+  return () => send({ method: 'textDocument/publishDiagnostics', params: { uri: vscodeUri(uri), version, diagnostics: diagnosticsOf(text, 'Pyright') } });
 }
 
 function saved(uri) {

@@ -157,10 +157,18 @@ describe('diagnostics after a change, per kind of server', () => {
     m.isFile = (file) => file === path.join(dir, 'Cargo.toml') || file === '/bin/rust-analyzer' || file === path.join('/bin', 'rust-analyzer');
     let spawned = 0;
     let env: NodeJS.ProcessEnv | undefined;
+    // What the fake has said on stderr, and who waits for a line of it.
+    let said = '';
+    const waiting = new Set<() => void>();
     const spawnFake: SpawnServer = (_server, cwd, childEnv) => {
       spawned++;
       env = childEnv;
-      return spawn(process.execPath, [FAKE_SERVER, mode], { cwd, env: childEnv, stdio: ['pipe', 'pipe', 'ignore'] });
+      const child = spawn(process.execPath, [FAKE_SERVER, mode], { cwd, env: childEnv, stdio: ['pipe', 'pipe', 'pipe'] });
+      child.stderr.on('data', (chunk: Buffer) => {
+        said += chunk.toString('utf8');
+        for (const wake of waiting) wake();
+      });
+      return child;
     };
     const servers = new ProjectServers({
       machine: m,
@@ -175,6 +183,18 @@ describe('diagnostics after a change, per kind of server', () => {
       servers,
       spawned: () => spawned,
       env: () => env,
+      /** Resolves once the server has written `line` on stderr. */
+      heard(line: string): Promise<void> {
+        return new Promise((resolve) => {
+          const wake = () => {
+            if (!said.split('\n').includes(line)) return;
+            waiting.delete(wake);
+            resolve();
+          };
+          waiting.add(wake);
+          wake();
+        });
+      },
       async change(text: string, signal?: AbortSignal) {
         writeFileSync(file, text);
         return servers.check(file, dir, signal);
@@ -252,12 +272,18 @@ describe('diagnostics after a change, per kind of server', () => {
   });
 
   it("waits for this change's push, not a late one for the change before", async () => {
-    // The first push (600 ms) comes after its check gave up (400 ms), while
-    // the second check waits for its own (1000 ms): the late one must not
-    // end that wait, to be dropped then as an older version.
-    const p = project('slow-first', { coldTimeoutMs: 400, timeoutMs: 5_000 });
+    // The first check is stopped once the server has its change, whose push
+    // the server holds; it sends it only when the second change arrives, and
+    // its own push a second later. The late one must not end the second
+    // check's wait, and is dropped then as an older version. Only events
+    // order this: the deadline is a guard.
+    const p = project('late-first', { timeoutMs: 10_000 });
     try {
-      expect(await p.change('ERROR first\n')).toBeUndefined();
+      const stop = new AbortController();
+      const first = p.change('ERROR first\n', stop.signal);
+      await p.heard('version 1');
+      stop.abort();
+      expect(await first).toBeUndefined();
       expect(await p.change('x\nERROR second\n')).toMatch(/main\.rs:2:1 error E1: second$/);
     } finally {
       p.servers.stopAll();
