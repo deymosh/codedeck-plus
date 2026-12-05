@@ -15,9 +15,8 @@
 import * as path from 'node:path';
 import { AcpRuntime, type AcpProcessEvents, type AcpProcessSpec, type SpawnFn } from '../../acp/runtime';
 import { agentCacheDir } from '../../install/agentInstall';
-import { isFile } from '../../sdk/executable';
-import { packageVersionOf } from '../../sdk/version';
-import { QWEN_LABEL } from './install';
+import { AgentCli, cliCommand } from '../../sdk/agentCli';
+import { QWEN_LABEL, QWEN_PACKAGE } from './install';
 import { START_TURN_METHOD, TURN_REFUSED } from './tasks';
 
 export type { SpawnFn } from '../../acp/runtime';
@@ -43,16 +42,6 @@ export const QWEN_OFF_ENV: Record<string, string> = {
   QWEN_USAGE_STATISTICS_ENABLED: 'false',
 };
 
-/**
- * How to run Qwen Code's CLI: an operator's own entry point may be a
- * `cli-entry.js` (this host runs it with its own node) or an executable of
- * their own, which is run as it stands. Never through a shell: the arguments a
- * session contributes are never shell syntax.
- */
-export function qwenCommand(entry: string, args: string[]): { command: string; args: string[] } {
-  return /\.[cm]?js$/i.test(entry) ? { command: process.execPath, args: [entry, ...args] } : { command: entry, args };
-}
-
 export interface QwenRuntimeOptions {
   /** An operator-provided CLI entry point (a `qwen` they installed and want
    *  used, `CODEDECK_QWEN_PATH`); wins over the installed tree. */
@@ -75,8 +64,7 @@ export interface QwenRuntimeOptions {
 }
 
 export class QwenRuntime extends AcpRuntime<undefined, AcpProcessEvents> {
-  private entry: Promise<string> | null = null;
-  private knownVersion?: string;
+  private readonly cli: AgentCli;
 
   constructor(private readonly qwen: QwenRuntimeOptions) {
     super({
@@ -87,30 +75,22 @@ export class QwenRuntime extends AcpRuntime<undefined, AcpProcessEvents> {
       idleCloseMs: qwen.idleCloseMs,
       configVersion: qwen.configVersion,
     });
+    this.cli = new AgentCli({
+      ...(qwen.qwenPath !== undefined ? { path: qwen.qwenPath } : {}),
+      pathEnv: 'CODEDECK_QWEN_PATH',
+      cacheDir: qwen.cacheDir,
+      ...(qwen.registry !== undefined ? { registry: qwen.registry } : {}),
+      log: qwen.log,
+      install: qwen.installQwen,
+      packageName: QWEN_PACKAGE,
+      tag: 'qwen',
+      label: QWEN_LABEL,
+    });
   }
 
   /** The CLI entry point: the operator's own, else the installed tree. */
   override entryPoint(): Promise<string> {
-    if (this.qwen.qwenPath) {
-      // The host's path: Qwen Code starts in its home, where a relative one
-      // would name another file.
-      const explicit = path.resolve(this.qwen.qwenPath);
-      if (!isFile(explicit)) return Promise.reject(new Error(`CODEDECK_QWEN_PATH points at ${explicit}, which is not a file`));
-      return Promise.resolve(explicit);
-    }
-    this.entry ??= this.qwen
-      .installQwen({
-        cacheDir: this.qwen.cacheDir,
-        ...(this.qwen.registry !== undefined ? { registry: this.qwen.registry } : {}),
-        log: this.log,
-      })
-      .catch((error: unknown) => {
-        // A download that failed is attempted again by the next session
-        // rather than remembered as this driver's permanent state.
-        this.entry = null;
-        throw error;
-      });
-    return this.entry;
+    return this.cli.entryPoint();
   }
 
   /** A background task of a session that has ended may still finish while
@@ -124,7 +104,7 @@ export class QwenRuntime extends AcpRuntime<undefined, AcpProcessEvents> {
 
   /** One process's command and environment. */
   protected override spec(entry: string, env: Record<string, string>): AcpProcessSpec<undefined> {
-    const command = qwenCommand(entry, ['--acp']);
+    const command = cliCommand(entry, ['--acp']);
     // Qwen Code's state root is the driver's to set, never the session's: a
     // session that moved it would lose the conversation it is resuming.
     return {
@@ -140,43 +120,22 @@ export class QwenRuntime extends AcpRuntime<undefined, AcpProcessEvents> {
     };
   }
 
-  /**
-   * Resolve the runtime now — installing it when the machine has none — so a
-   * session that comes later does not wait for the download. A failure is only
-   * logged: the next session asks again, and reports it then.
-   */
-  async prepare(): Promise<void> {
-    try {
-      await this.entryPoint();
-    } catch (error) {
-      this.log(`[qwen] the Qwen Code runtime is not ready yet: ${error instanceof Error ? error.message : String(error)}`);
-    }
+  /** Resolve (install) the runtime now, so a later session does not wait. */
+  prepare(): Promise<void> {
+    return this.cli.prepare();
   }
 
-  /**
-   * Qwen Code's own version, from its package's manifest. `initialize`
-   * reports the real release as `agentInfo.version` (the session reads that
-   * directly); this is for a reader that has no process. An operator's own
-   * CLI counts too: its entry is followed through symlinks to the package it
-   * belongs to. Undefined when no Qwen Code manifest is above it.
-   */
-  async version(): Promise<string | undefined> {
-    if (this.knownVersion !== undefined) return this.knownVersion;
-    try {
-      // Only a found version is kept: one the tree cannot tell yet may be
-      // readable once an install finishes.
-      this.knownVersion = await packageVersionOf(await this.entryPoint(), '@qwen-code/qwen-code');
-    } catch {
-      // No runtime yet: the line goes without.
-    }
-    return this.knownVersion;
+  /** Qwen Code's own version, from its package's manifest. `initialize`
+   *  reports the real release as `agentInfo.version` (the session reads that
+   *  directly); this is for a reader that has no process. */
+  version(): Promise<string | undefined> {
+    return this.cli.version();
   }
-
 
   /** Close every process, and forget the resolved entry point. Called on host
    *  shutdown. */
   override async close(): Promise<void> {
     await super.close();
-    this.entry = null;
+    this.cli.forget();
   }
 }

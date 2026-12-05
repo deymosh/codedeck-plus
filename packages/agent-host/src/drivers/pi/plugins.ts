@@ -26,7 +26,7 @@ import { readFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import type { PluginManager, PluginState } from '../../sdk/driver';
 import type { InstalledPlugin, PluginAction } from '../../sdk/types';
-import { piCommand } from './runtime';
+import { cliCommand } from '../../sdk/agentCli';
 
 export interface PiCliResult {
   code: number;
@@ -138,7 +138,7 @@ export function piCliRunner(options: {
   env: () => Record<string, string>;
 }): PiCliRunner {
   return async (args, timeoutMs) => {
-    const command = piCommand(await options.entryPoint(), args);
+    const command = cliCommand(await options.entryPoint(), args);
     return new Promise<PiCliResult>((resolve) => {
       const child = spawn(command.command, command.args, { cwd: options.home, env: options.env(), stdio: ['ignore', 'pipe', 'pipe'] });
       let stdout = '';

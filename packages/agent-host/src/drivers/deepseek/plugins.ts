@@ -28,7 +28,8 @@ import type { PluginManager, PluginState } from '../../sdk/driver';
 import { Serial } from '../../sdk/serial';
 import type { InstalledPlugin, PluginAction } from '../../sdk/types';
 import type { ConfigVersion } from '../../acp/runtime';
-import { dshCommand, type SpawnFn } from './runtime';
+import { cliCommand } from '../../sdk/agentCli';
+import { type SpawnFn } from './runtime';
 
 /** The layers a profile composes without any plugin: the shared core and the
  *  ACP application. */
@@ -64,7 +65,7 @@ export function runDshPlugin(
   args: string[],
   spawnFn: SpawnFn = spawn,
 ): Promise<DshRun> {
-  const command = dshCommand(entry, ['plugin', '--profile', profile, ...args]);
+  const command = cliCommand(entry, ['plugin', '--profile', profile, ...args]);
   return new Promise((resolve, reject) => {
     // A spawn into a missing directory fails as if the command were missing.
     mkdirSync(home, { recursive: true });

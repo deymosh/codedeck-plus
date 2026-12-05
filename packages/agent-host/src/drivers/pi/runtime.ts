@@ -12,8 +12,8 @@
  */
 import * as path from 'node:path';
 import { agentCacheDir } from '../../install/agentInstall';
-import { isFile } from '../../sdk/executable';
-import { packageVersionOf } from '../../sdk/version';
+import { AgentCli } from '../../sdk/agentCli';
+import { PI_LABEL, PI_PACKAGE } from './install';
 
 /** `$PI_CODING_AGENT_DIR` inside a CodeDeck-managed home: the directory Pi
  *  writes `settings.json`, `auth.json`, `models.json` and `sessions/` into. */
@@ -25,16 +25,6 @@ export const PI_AGENT_DIR_ENV = 'PI_CODING_AGENT_DIR';
  *  would resolve a second time, against the session's working directory. */
 export function piHomeDir(env: NodeJS.ProcessEnv = process.env): string {
   return path.resolve(env.CODEDECK_PI_HOME?.trim() || path.join(path.dirname(agentCacheDir(env)), 'pi'));
-}
-
-/**
- * How to run Pi's CLI: an operator's own entry point may be the bundle's
- * `cli.js` (this host runs it with its own node) or an executable of their
- * own, which is run as it stands. Never through a shell: the arguments a
- * session contributes are never shell syntax.
- */
-export function piCommand(entry: string, args: string[]): { command: string; args: string[] } {
-  return /\.[cm]?js$/i.test(entry) ? { command: process.execPath, args: [entry, ...args] } : { command: entry, args };
 }
 
 export interface PiRuntimeOptions {
@@ -49,67 +39,39 @@ export interface PiRuntimeOptions {
 }
 
 export class PiRuntime {
-  private entry: Promise<string> | null = null;
-  private knownVersion?: string;
+  private readonly cli: AgentCli;
 
-  constructor(private readonly pi: PiRuntimeOptions) {}
+  constructor(pi: PiRuntimeOptions) {
+    this.cli = new AgentCli({
+      ...(pi.piPath !== undefined ? { path: pi.piPath } : {}),
+      pathEnv: 'CODEDECK_PI_PATH',
+      cacheDir: pi.cacheDir,
+      ...(pi.registry !== undefined ? { registry: pi.registry } : {}),
+      log: pi.log,
+      install: pi.installPi,
+      packageName: PI_PACKAGE,
+      tag: 'pi',
+      label: PI_LABEL,
+    });
+  }
 
   /** The CLI entry point: the operator's own, else the installed tree. */
   entryPoint(): Promise<string> {
-    if (this.pi.piPath) {
-      // The host's path: Pi starts in the session's cwd, where a relative one
-      // would name another file.
-      const explicit = path.resolve(this.pi.piPath);
-      if (!isFile(explicit)) return Promise.reject(new Error(`CODEDECK_PI_PATH points at ${explicit}, which is not a file`));
-      return Promise.resolve(explicit);
-    }
-    this.entry ??= this.pi
-      .installPi({
-        cacheDir: this.pi.cacheDir,
-        ...(this.pi.registry !== undefined ? { registry: this.pi.registry } : {}),
-        log: this.pi.log,
-      })
-      .catch((error: unknown) => {
-        // A download that failed is attempted again by the next session
-        // rather than remembered as this driver's permanent state.
-        this.entry = null;
-        throw error;
-      });
-    return this.entry;
+    return this.cli.entryPoint();
   }
 
-  /**
-   * Resolve the runtime now — installing it when the machine has none — so a
-   * session that comes later does not wait for the download. A failure is
-   * only logged: the next session asks again, and reports it then.
-   */
-  async prepare(): Promise<void> {
-    try {
-      await this.entryPoint();
-    } catch (error) {
-      this.pi.log(`[pi] the Pi runtime is not ready yet: ${error instanceof Error ? error.message : String(error)}`);
-    }
+  /** Resolve (install) the runtime now, so a later session does not wait. */
+  prepare(): Promise<void> {
+    return this.cli.prepare();
   }
 
-  /**
-   * Pi's own version, from its package's manifest. An operator's own CLI
-   * counts too: its entry is followed through symlinks to the package it
-   * belongs to. Undefined when no Pi manifest is above it.
-   */
-  async version(): Promise<string | undefined> {
-    if (this.knownVersion !== undefined) return this.knownVersion;
-    try {
-      // Only a found version is kept: one the tree cannot tell yet may be
-      // readable once an install finishes.
-      this.knownVersion = await packageVersionOf(await this.entryPoint(), '@earendil-works/pi-coding-agent');
-    } catch {
-      // No runtime yet: the line goes without.
-    }
-    return this.knownVersion;
+  /** Pi's own version, from its package's manifest. */
+  version(): Promise<string | undefined> {
+    return this.cli.version();
   }
 
   /** Forget the resolved entry point. Called on host shutdown. */
   async close(): Promise<void> {
-    this.entry = null;
+    this.cli.forget();
   }
 }

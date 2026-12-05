@@ -17,10 +17,9 @@ import { rmSync } from 'node:fs';
 import * as path from 'node:path';
 import { AcpRuntime, ConfigVersion, type AcpProcess, type AcpProcessEvents, type AcpProcessSpec, type SpawnFn } from '../../acp/runtime';
 import { agentCacheDir } from '../../install/agentInstall';
-import { isFile } from '../../sdk/executable';
-import { packageVersionOf } from '../../sdk/version';
+import { AgentCli, cliCommand } from '../../sdk/agentCli';
 import { bridgeSocketPath } from './bridge';
-import { DSH_LABEL } from './install';
+import { DSH_LABEL, DSH_PACKAGE } from './install';
 import { BRIDGE_SOCKET_ENV, QUESTION_MARKER } from './plugin';
 
 export type { SpawnFn } from '../../acp/runtime';
@@ -80,19 +79,8 @@ export function dshProfileDir(home: string, profile: string = DSH_PROFILE): stri
   return path.join(home, 'profiles', profile);
 }
 
-/**
- * How to run the harness's CLI: an operator's own entry point may be a
- * directory's `bin.js` (this host runs it with its own node) or an executable
- * of their own, which is run as it stands. Never through a shell: the
- * arguments a session contributes are never shell syntax.
- */
-export function dshCommand(entry: string, args: string[]): { command: string; args: string[] } {
-  return /\.[cm]?js$/i.test(entry) ? { command: process.execPath, args: [entry, ...args] } : { command: entry, args };
-}
-
 export class DeepSeekRuntime extends AcpRuntime<DeepSeekChannel, DeepSeekProcessEvents> {
-  private entry: Promise<string> | null = null;
-  private knownVersion?: string;
+  private readonly cli: AgentCli;
 
   /**
    * @param config The version of everything a harness composes as it boots
@@ -113,37 +101,29 @@ export class DeepSeekRuntime extends AcpRuntime<DeepSeekChannel, DeepSeekProcess
       configVersion: () => config.current,
       idleCloseMs: dsh.idleCloseMs,
     });
+    this.cli = new AgentCli({
+      ...(dsh.dshPath !== undefined ? { path: dsh.dshPath } : {}),
+      pathEnv: 'CODEDECK_DEEPSEEK_PATH',
+      cacheDir: dsh.cacheDir,
+      ...(dsh.registry !== undefined ? { registry: dsh.registry } : {}),
+      log: dsh.log,
+      install: dsh.installDsh,
+      packageName: DSH_PACKAGE,
+      tag: 'deepseek',
+      label: DSH_LABEL,
+    });
   }
 
   /** The CLI entry point: the operator's own, else the installed tree. */
   override entryPoint(): Promise<string> {
-    if (this.dsh.dshPath) {
-      // The host's path: the harness starts in its home, where a relative
-      // one would name another file.
-      const explicit = path.resolve(this.dsh.dshPath);
-      if (!isFile(explicit)) return Promise.reject(new Error(`CODEDECK_DEEPSEEK_PATH points at ${explicit}, which is not a file`));
-      return Promise.resolve(explicit);
-    }
-    this.entry ??= this.dsh
-      .installDsh({
-        cacheDir: this.dsh.cacheDir,
-        ...(this.dsh.registry !== undefined ? { registry: this.dsh.registry } : {}),
-        log: this.log,
-      })
-      .catch((error: unknown) => {
-        // A download that failed is attempted again by the next session
-        // rather than remembered as this driver's permanent state.
-        this.entry = null;
-        throw error;
-      });
-    return this.entry;
+    return this.cli.entryPoint();
   }
 
   /** One process's command, environment and handle. */
   protected override spec(entry: string, env: Record<string, string>): AcpProcessSpec<DeepSeekChannel> {
     // The harness's state root is the driver's to set, never the session's:
     // a session that moved it would lose the conversation it is resuming.
-    const command = dshCommand(entry, ['--profile', DSH_PROFILE]);
+    const command = cliCommand(entry, ['--profile', DSH_PROFILE]);
     // Not part of the environment's identity (the runtime hashes it to share
     // processes): it names this one process, whichever sessions share it.
     const socket = bridgeSocketPath(this.dsh.home, randomBytes(6).toString('hex'));
@@ -181,17 +161,9 @@ export class DeepSeekRuntime extends AcpRuntime<DeepSeekChannel, DeepSeekProcess
     if (process.platform !== 'win32') rmSync(process_.handle.socket, { force: true });
   }
 
-  /**
-   * Resolve the runtime now — installing it when the machine has none — so a
-   * session that comes later does not wait for the download. A failure is
-   * only logged: the next session asks again, and reports it then.
-   */
-  async prepare(): Promise<void> {
-    try {
-      await this.entryPoint();
-    } catch (error) {
-      this.log(`[deepseek] the DeepSeek Harness runtime is not ready yet: ${error instanceof Error ? error.message : String(error)}`);
-    }
+  /** Resolve (install) the runtime now, so a later session does not wait. */
+  prepare(): Promise<void> {
+    return this.cli.prepare();
   }
 
   /**
@@ -210,29 +182,17 @@ export class DeepSeekRuntime extends AcpRuntime<DeepSeekChannel, DeepSeekProcess
     return undefined;
   }
 
-  /**
-   * The harness's own version, from its package's manifest: what `initialize`
-   * reports as `agentInfo` is a fixed placeholder (`0.0.1`), not the release.
-   * An operator's own CLI counts too: its entry is followed through symlinks
-   * to the package it belongs to. Undefined when no harness manifest is above
-   * it.
-   */
-  async version(): Promise<string | undefined> {
-    if (this.knownVersion !== undefined) return this.knownVersion;
-    try {
-      // Only a found version is kept: one the tree cannot tell yet may be
-      // readable once an install finishes.
-      this.knownVersion = await packageVersionOf(await this.entryPoint(), '@deepseek-ai/dsh');
-    } catch {
-      // No runtime yet: the line goes without.
-    }
-    return this.knownVersion;
+  /** The harness's own version, from its package's manifest: what
+   *  `initialize` reports as `agentInfo` is a fixed placeholder (`0.0.1`),
+   *  not the release. */
+  version(): Promise<string | undefined> {
+    return this.cli.version();
   }
 
   /** Close every process, and forget the resolved entry point. Called on host
    *  shutdown. */
   override async close(): Promise<void> {
     await super.close();
-    this.entry = null;
+    this.cli.forget();
   }
 }

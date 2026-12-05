@@ -40,7 +40,8 @@ import { Serial } from '../../sdk/serial';
 import type { InstalledPlugin, PluginAction } from '../../sdk/types';
 import { QWEN_LABEL } from './install';
 import type { ConfigVersion } from '../../acp/runtime';
-import { qwenCommand, QWEN_OFF_ENV } from './runtime';
+import { cliCommand } from '../../sdk/agentCli';
+import { QWEN_OFF_ENV } from './runtime';
 
 export interface CliResult {
   code: number;
@@ -66,7 +67,7 @@ const INSTALL_NOTE =
  *  project's own settings take part. */
 export function qwenCli(entry: () => Promise<string>, home: string, baseEnv: NodeJS.ProcessEnv): QwenCliRunner {
   return async (args, { timeoutMs, rootHome }) => {
-    const command = qwenCommand(await entry(), args);
+    const command = cliCommand(await entry(), args);
     const root = path.parse(path.resolve(home)).root;
     const env: NodeJS.ProcessEnv = {
       ...baseEnv,
