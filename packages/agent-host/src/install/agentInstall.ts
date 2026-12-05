@@ -680,6 +680,32 @@ export function installedPackageTree(root: string, entries: readonly TreePackage
   return complete ? target(rootEntry.dest) : null;
 }
 
+/** A CLI shipped as a pinned package tree: where it sits in an installed
+ *  tree, whether the pinned one is installed, and how to install it. */
+export interface PackageTreeCli {
+  /** The CLI entry point of a tree the installer has laid down. */
+  entryPoint(treeRoot: string): string;
+  /** The CLI entry point of the pinned tree when it is installed, else null. */
+  installed(cacheDir: string): string | null;
+  /** Install (or find) the tree and return its CLI entry point. */
+  install(options: InstallOptions): Promise<string>;
+}
+
+/** The CLI at `entry` (relative to the package directory, `/`-separated) of
+ *  the tree rooted at package `root`, pinned by `entries`; `label` is how the
+ *  install's progress lines and errors name it. */
+export function packageTreeCli(root: string, entries: readonly TreePackageEntry[], entry: string, label: string): PackageTreeCli {
+  const entryPoint = (treeRoot: string): string => path.join(treeRoot, ...entry.split('/'));
+  return {
+    entryPoint,
+    installed: (cacheDir) => {
+      const tree = installedPackageTree(root, entries, cacheDir);
+      return tree ? entryPoint(tree) : null;
+    },
+    install: async (options) => entryPoint(await installPackageTree(root, entries, { ...options, label })),
+  };
+}
+
 /** Remove every installed version of the tree rooted at `root`. */
 export function removePackageTree(root: string, cacheDir: string): void {
   removeAllVersions(cacheDir, cachePrefix(root));

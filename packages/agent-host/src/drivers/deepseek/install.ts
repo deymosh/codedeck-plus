@@ -11,29 +11,13 @@
  * reproduces. `lib/bin.js` is the CLI's entry point, run with the host's own
  * `node`.
  */
-import * as path from 'node:path';
-import { installedPackageTree, installPackageTree, type InstallOptions } from '../../install/agentInstall';
+import { packageTreeCli } from '../../install/agentInstall';
 import { DSH_PACKAGES } from '../../generated/dshPackages';
 
 /** The npm package the harness ships as. */
 export const DSH_PACKAGE = '@deepseek-ai/dsh';
-/** Its CLI, relative to the installed package directory. */
-const DSH_ENTRY = 'lib/bin.js';
 /** How the driver refers to it in progress lines and errors. */
 export const DSH_LABEL = 'DeepSeek Harness';
 
-/** The CLI entry point of a tree the installer has laid down. */
-export function dshEntryPoint(treeRoot: string): string {
-  return path.join(treeRoot, DSH_ENTRY);
-}
-
-/** The CLI entry point of the pinned tree when it is installed, else null. */
-export function installedDshTree(cacheDir: string): string | null {
-  const root = installedPackageTree(DSH_PACKAGE, DSH_PACKAGES, cacheDir);
-  return root ? dshEntryPoint(root) : null;
-}
-
-/** Install (or find) the harness tree and return its CLI entry point. */
-export async function installDshTree(options: InstallOptions): Promise<string> {
-  return dshEntryPoint(await installPackageTree(DSH_PACKAGE, DSH_PACKAGES, { ...options, label: DSH_LABEL }));
-}
+/** The harness's CLI in the pinned tree: `lib/bin.js` of the package. */
+export const DSH_TREE = packageTreeCli(DSH_PACKAGE, DSH_PACKAGES, 'lib/bin.js', DSH_LABEL);

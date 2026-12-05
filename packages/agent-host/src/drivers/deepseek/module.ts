@@ -9,7 +9,7 @@ import { httpGet, providerHttp } from '../../sdk/net';
 import { DeepSeekDriver } from './driver';
 import { takeDeepSeekEnv } from './env';
 import { removePackageTree } from '../../install/agentInstall';
-import { DSH_PACKAGE, installDshTree, installedDshTree } from './install';
+import { DSH_PACKAGE, DSH_TREE } from './install';
 import { DeepSeekRuntime, dshHomeDir } from './runtime';
 
 const explicitPath = (ctx: DriverEnv): string | undefined => ctx.env.CODEDECK_DEEPSEEK_PATH?.trim() || undefined;
@@ -32,7 +32,7 @@ export const deepSeekModule: DriverModule = {
         home,
         cacheDir: ctx.cacheDir,
         registry: ctx.registry,
-        installDsh: installDshTree,
+        installDsh: DSH_TREE.install,
         log: ctx.log,
       }),
       home,
@@ -51,8 +51,8 @@ export const deepSeekModule: DriverModule = {
       const dshPath = explicitPath(ctx);
       return dshPath ? `the CLI at ${dshPath}` : null;
     },
-    installed: (ctx) => installedDshTree(ctx.cacheDir),
-    install: (ctx) => installDshTree({ cacheDir: ctx.cacheDir, registry: ctx.registry, log: ctx.log }),
+    installed: (ctx) => DSH_TREE.installed(ctx.cacheDir),
+    install: (ctx) => DSH_TREE.install({ cacheDir: ctx.cacheDir, registry: ctx.registry, log: ctx.log }),
     remove: (ctx) => removePackageTree(DSH_PACKAGE, ctx.cacheDir),
   },
 };

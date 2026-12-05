@@ -11,6 +11,7 @@ import {
   installedBinary,
   installedPackageTree,
   installPackageTree,
+  packageTreeCli,
   type PackagedBinary,
   removeBinary,
   removePackageTree,
@@ -350,6 +351,15 @@ describe('installPackageTree', () => {
     await installPackageTree('@deepseek-ai/dsh', entries, { cacheDir: cache, log, fetchFn, label: 'DSH' });
     expect(fetchFn).toHaveBeenCalledTimes(3);
     expect(fs.readdirSync(path.join(cache, '@deepseek-ai+dsh@1.0.0'))).toEqual(['node_modules']); // no staging left
+  });
+
+  it("names the CLI inside the tree: none before the install, the entry file once it is in, under the tree's label", async () => {
+    const cli = packageTreeCli('@deepseek-ai/dsh', entries, 'lib/bin.js', 'DSH');
+    expect(cli.installed(cache)).toBeNull();
+    const entry = await cli.install({ cacheDir: cache, log, fetchFn: registryOf(tgzOf) });
+    expect(fs.readFileSync(entry, 'utf8')).toBe('bin!');
+    expect(cli.installed(cache)).toBe(entry);
+    expect(log).toHaveBeenCalledWith(expect.stringMatching(/^\[install\] downloading DSH /));
   });
 
   it('replaces a package left at the wrong version', async () => {
