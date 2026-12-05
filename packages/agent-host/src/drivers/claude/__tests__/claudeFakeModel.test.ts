@@ -22,11 +22,11 @@
  */
 import { randomUUID } from 'node:crypto';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ClaudeDriver } from '../driver';
 import { RealSdkFacade } from '../facade';
 import { bundledClaudeExecutable } from '../install';
@@ -103,23 +103,35 @@ live('Claude Code against the fake model', () => {
   let model: FakeModelServer | undefined;
   let modelUrl = '';
   let cwd: string;
+  let configDir: string;
   let session: DriverSession | undefined;
 
   beforeEach(async () => {
+    cwd = await mkdtemp(path.join(tmpdir(), 'codedeck-fake-model-'));
+    // The CLI's own state — its conversations under `projects/`, its
+    // settings, its caches — goes to a throwaway root, never the home of
+    // whoever runs the suite. The driver hands the CLI CLAUDE_CONFIG_DIR from
+    // the host's environment and reads it there for its own lookups.
+    configDir = await mkdtemp(path.join(tmpdir(), 'codedeck-fake-claude-'));
+    vi.stubEnv('CLAUDE_CONFIG_DIR', configDir);
     model = await startFakeModel();
     modelUrl = model.url;
-    cwd = await mkdtemp(path.join(tmpdir(), 'codedeck-fake-model-'));
   });
 
   afterEach(async () => {
     await session?.end();
     session = undefined;
     // Optional both ways round: a test whose server never started must still
-    // clean up its directory, and must fail with why the server did not
+    // clean up its directories, and must fail with why the server did not
     // start rather than with what the cleanup tripped over.
     await model?.stop();
     model = undefined;
-    await rm(cwd, { recursive: true, force: true });
+    vi.unstubAllEnvs();
+    // Retried: ending a session does not wait for the CLI to exit, and it
+    // writes its conversation under the config dir as it shuts down — on
+    // Windows a file it still holds makes the removal fail.
+    await rm(cwd, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await rm(configDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   /** A session bound to the fake model the way the bridge binds one to a
@@ -171,6 +183,9 @@ live('Claude Code against the fake model', () => {
       expect(ctx.entries()).toContainEqual(
         expect.objectContaining({ entryType: 'text', role: 'agent', text: 'echo: hello from the fake model' }),
       );
+      // The conversation was written under the throwaway root, so the CLI
+      // ran on it rather than on the real home.
+      expect(await readdir(path.join(configDir, 'projects'))).not.toHaveLength(0);
     },
     TURN_MS,
   );
